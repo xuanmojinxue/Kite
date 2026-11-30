@@ -1,0 +1,6 @@
+id=honk_ssr
+name=Kite (eBPF Transparent Proxy)
+version=v1.2.1
+versionCode=121
+author=Kite
+description=honk eBPF kernel daemon + supervisor for Kite

@@ -1,0 +1,125 @@
+global {
+  tproxy_port: 12345
+  log_level: info
+  wan_interface: auto
+  auto_config_kernel_parameter: true
+  dial_mode: domain++
+  tcp_check_url: 'https://cp.cloudflare.com/generate_204', 'http://connectivitycheck.platform.hicloud.com/generate_204'
+  tcp_check_http_method: HEAD
+  udp_check_dns: 'dns.google:53', '1.1.1.1:53'
+  check_interval: 3600s
+  check_tolerance: 50ms
+  tls_implementation: utls
+  utls_imitate: chrome_auto
+  allow_insecure: false
+  nfqueue_enable: false
+  bootstrap_resolver: '223.5.5.5:53'
+  fallback_resolver: '119.29.29.29:53'
+  data_dir: '/data/adb/honk-ssr/data'
+  preconnect_node_count: 2
+  udp_warm_node_count: 2
+}
+
+subscription {
+}
+
+node {
+}
+
+group {
+  智能策略 / ALL {
+    policy: score
+    filter: !name('direct', 'block')
+  }
+  手动选择 {
+    policy: select
+    filter: !name('direct', 'block')
+  }
+  总模式 {
+    policy: select
+    filter: group('智能策略 / ALL', '手动选择')
+    filter: name('direct', 'block')
+    default: '手动选择'
+  }
+  广告拦截 {
+    policy: select
+    filter: name('direct', 'block')
+    default: block
+  }
+  WebRTC {
+    policy: select
+    filter: name('direct', 'block')
+    default: block
+  }
+}
+
+dns {
+  ipversion_prefer: 4
+  optimistic_cache: true
+  upstream {
+    alidns_doh: 'https://223.5.5.5/dns-query?tls_server_name=dns.alidns.com' -> direct
+    bootstrap_udp: 'udp://223.5.5.5:53' -> direct
+    google_doh: 'https://8.8.8.8/dns-query?tls_server_name=dns.google' -> 总模式
+  }
+  routing {
+    request {
+      qtype(https) -> reject
+      qname(suffix:alidns.com) -> bootstrap_udp
+      qname(geosite:private, suffix:lan, suffix:localdomain, suffix:example, suffix:invalid, suffix:localhost, suffix:test, suffix:local, suffix:home.arpa) -> asis
+      qname(geosite:merged-lan, geosite:surfing-direct, geosite:merged-cn-mirror, geosite:merged-bilibili, geosite:merged-douyin, geosite:merged-xiaohongshu, geosite:merged-chinamedia, geosite:merged-cn, geosite:merged-googlefcm) -> alidns_doh
+      fallback: google_doh
+    }
+    response {
+      fallback: accept
+    }
+  }
+}
+
+routing {
+  pname('dnsmasq') -> direct(must)
+  dip(geoip:private, geoip:merged-lan-ip, 100.64.0.0/10, 224.0.0.0/4, 255.255.255.255/32) && !dport(53) -> direct(must)
+  domain(geosite:merged-lan, geosite:surfing-direct) -> direct
+
+  domain(geosite:merged-webrtc) -> WebRTC
+  dip(geoip:merged-webrtc-ip) -> WebRTC
+  dport(19302, 3478, 5349, 10000, 5350) -> WebRTC
+
+  domain(geosite:merged-ads) -> 广告拦截
+  dip(geoip:merged-ads-ip) -> 广告拦截
+
+  pname('com.tencent.', 'com.eg.android', 'com.taobao.', 'com.jingdong', 'com.xunmeng', 'com.sankuai', 'com.sdu.didi', 'com.autonavi', 'com.baidu.', 'com.deepseek', 'com.alibaba', 'com.heytap.', 'com.oplus.', 'com.coloros.', 'com.ss.android.', 'com.xingin.xhs', 'tv.danmaku.bili') -> direct
+  domain(geosite:merged-cn-mirror, geosite:merged-chinamedia, geosite:merged-douyin, geosite:merged-xiaohongshu, geosite:merged-bilibili, geosite:merged-cn) -> direct
+  dip(geoip:merged-bilibili-ip, geoip:cn) -> direct
+
+  fallback: 总模式
+}
+
+experimental {
+  clash_api {
+    external_controller: '127.0.0.1:9090'
+    secret: ''
+    default_mode: Rule
+  }
+  native_api {
+    enabled: false
+    listen: '127.0.0.1:9527'
+    allow_anonymous_loopback: true
+    config_write: false
+    ui: 'embedded'
+  }
+  cache_file {
+    enabled: true
+    store_dns: true
+  }
+}
+
+assets {
+  geodata {
+    geosite: 'https://raw.githubusercontent.com/Wcoom/honk-rules-dat/release/geosite.dat'
+    geoip: 'https://raw.githubusercontent.com/Wcoom/honk-rules-dat/release/geoip.dat'
+    route: 总模式
+    auto_update: true
+    cron: '20 4,16 * * *'
+    checksum: true
+  }
+}

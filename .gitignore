@@ -1,0 +1,7 @@
+private/
+.build/
+dist/
+*.apk
+assets/lanproxy.dex
+*.log
+.DS_Store
