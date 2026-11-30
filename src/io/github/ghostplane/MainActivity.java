@@ -622,6 +622,15 @@ public class MainActivity extends Activity {
             });
         }));
 
+        body.addView(makeOptionRow("带宽测速", "通过该节点下载测试数据，测量真实吞吐速率", v -> {
+            holder[0].dismiss();
+            toast("正在对 " + nodeName + " 进行带宽测速...");
+            ioPool.execute(() -> {
+                String res = ClashApiClient.testSpeed(nodeName);
+                mainHandler.post(() -> toast(res.isEmpty() ? (nodeName + " 带宽测速超时或失败") : (nodeName + ": " + res)));
+            });
+        }));
+
         body.addView(makeOptionRow("分享节点", "复制节点链接到剪贴板并展示", v -> {
             holder[0].dismiss();
             toast("正在提取节点链接...");
@@ -1087,12 +1096,30 @@ public class MainActivity extends Activity {
 
     private void showOverflowMenu(View anchor) {
         PopupMenu menu = new PopupMenu(this, anchor);
-        menu.getMenu().add(0, 1, 0, "更新订阅");
-        menu.getMenu().add(0, 2, 1, "运行日志");
-        menu.getMenu().add(0, 3, 2, "设置");
+        menu.getMenu().add(0, 1, 0, "一键测速");
+        menu.getMenu().add(0, 2, 1, "更新订阅");
+        menu.getMenu().add(0, 3, 2, "实时连接");
+        menu.getMenu().add(0, 4, 3, "运行日志");
+        menu.getMenu().add(0, 5, 4, "设置");
         menu.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
                 case 1:
+                    toast("正在并发测速全部节点...");
+                    ioPool.execute(() -> {
+                        java.util.Map<String, Integer> delays = ClashApiClient.testGroupDelays("手动选择");
+                        if (!delays.isEmpty() && currentSnapshot != null && currentSnapshot.nodes != null) {
+                            for (ClashApiClient.ProxyNode ni : currentSnapshot.nodes) {
+                                Integer d = delays.get(ni.name);
+                                if (d != null && d > 0) ni.delayMs = d;
+                            }
+                        }
+                        mainHandler.post(() -> {
+                            renderNodeList(buildTempRunningStatus(), currentSnapshot);
+                            toast(delays.isEmpty() ? "测速完成（暂无可用延迟）" : ("测速完成，已更新 " + delays.size() + " 个节点"));
+                        });
+                    });
+                    return true;
+                case 2:
                     toast("正在更新订阅...");
                     ioPool.execute(() -> {
                         try {
@@ -1104,13 +1131,19 @@ public class MainActivity extends Activity {
                         }
                     });
                     return true;
-                case 2:
+                case 3:
+                    ioPool.execute(() -> {
+                        String conns = ClashApiClient.fetchConnectionsText();
+                        mainHandler.post(() -> showTextDialog("实时连接观测", conns));
+                    });
+                    return true;
+                case 4:
                     ioPool.execute(() -> {
                         String logs = KiteCoreClient.readLogs();
                         mainHandler.post(() -> showTextDialog("Kite 运行日志", logs));
                     });
                     return true;
-                case 3:
+                case 5:
                     showShareSettingsDialog();
                     return true;
                 default:

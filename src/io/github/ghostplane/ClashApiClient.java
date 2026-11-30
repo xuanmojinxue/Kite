@@ -266,6 +266,75 @@ public final class ClashApiClient {
         }
     }
 
+    public static String testSpeed(String nodeName) {
+        try {
+            String url = BASE + "/proxies/" + encode(nodeName) + "/speed?timeout=10000";
+            String res = request("GET", url, null, 12000);
+            JSONObject obj = new JSONObject(res);
+            double mbps = obj.optDouble("mbps", 0);
+            long bytes = obj.optLong("bytes", 0);
+            long ms = obj.optLong("ms", 0);
+            if (bytes > 0 && ms > 0) {
+                return String.format(java.util.Locale.US, "%.2f Mbps (%d KB / %d ms)", mbps, bytes / 1024, ms);
+            }
+        } catch (Exception ignored) {
+        }
+        return "";
+    }
+
+    public static Map<String, Integer> testGroupDelays(String groupName) {
+        Map<String, Integer> map = new java.util.HashMap<>();
+        try {
+            String url = BASE + "/group/" + encode(groupName)
+                    + "/delay?timeout=5000&url=" + encode("https://cp.cloudflare.com/generate_204");
+            String res = request("GET", url, null, 8000);
+            JSONObject obj = new JSONObject(res);
+            Iterator<String> keys = obj.keys();
+            while (keys.hasNext()) {
+                String k = keys.next();
+                int d = obj.optInt(k, 0);
+                if (d > 0) map.put(k, d);
+            }
+        } catch (Exception ignored) {
+        }
+        return map;
+    }
+
+    public static String fetchConnectionsText() {
+        try {
+            String res = request("GET", BASE + "/connections", null);
+            JSONObject obj = new JSONObject(res);
+            JSONArray arr = obj.optJSONArray("connections");
+            if (arr == null || arr.length() == 0) {
+                return "当前没有活跃连接";
+            }
+            StringBuilder sb = new StringBuilder();
+            int show = Math.min(arr.length(), 40);
+            sb.append("活跃连接数: ").append(arr.length()).append("\n\n");
+            for (int i = 0; i < show; i++) {
+                JSONObject c = arr.optJSONObject(i);
+                if (c == null) continue;
+                JSONObject meta = c.optJSONObject("metadata");
+                String host = meta != null ? meta.optString("host", "") : "";
+                if (host.isEmpty() && meta != null) host = meta.optString("destinationIP", "");
+                String proc = meta != null ? meta.optString("process", "") : "";
+                String rule = c.optString("rule", "");
+                JSONArray chains = c.optJSONArray("chains");
+                String proxy = (chains != null && chains.length() > 0) ? chains.optString(0, "") : "";
+                sb.append("• ");
+                if (!proc.isEmpty()) sb.append("[").append(proc).append("] ");
+                sb.append(host);
+                if (!rule.isEmpty() || !proxy.isEmpty()) {
+                    sb.append("\n  → ").append(rule).append(" / ").append(proxy);
+                }
+                sb.append("\n");
+            }
+            return sb.toString().trim();
+        } catch (Exception e) {
+            return "读取连接失败: " + e.getMessage();
+        }
+    }
+
     public static String fetchExitIpInfo() {
         try {
             String res = request("GET", "https://ipinfo.io/json", null);
@@ -290,10 +359,14 @@ public final class ClashApiClient {
     }
 
     private static String request(String method, String urlStr, String jsonBody) throws Exception {
+        return request(method, urlStr, jsonBody, 5000);
+    }
+
+    private static String request(String method, String urlStr, String jsonBody, int readTimeoutMs) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
         conn.setRequestMethod(method);
         conn.setConnectTimeout(2500);
-        conn.setReadTimeout(5000);
+        conn.setReadTimeout(readTimeoutMs);
         if (jsonBody != null) {
             conn.setDoOutput(true);
             conn.setRequestProperty("Content-Type", "application/json");

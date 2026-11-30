@@ -23,7 +23,7 @@ public final class KiteCoreClient {
     public static final String STOP_FLAG_PATH = BASE_DIR + "/stop-request";
     public static final String ASSET_VER_PATH = BASE_DIR + "/.asset_ver";
     public static final String MODULE_DIR = "/data/adb/modules/kite_core";
-    public static final int ASSET_VERSION = 6;
+    public static final int ASSET_VERSION = 7;
 
     public static final class Status {
         public boolean running;
@@ -86,18 +86,15 @@ public final class KiteCoreClient {
                 "KVER=$(uname -r)\n" +
                 "BPF=0; [ -d /sys/fs/bpf ] && BPF=1\n" +
                 "DEP=0; [ -x " + BIN_PATH + " ] && [ -f " + CONFIG_PATH + " ] && [ -f " + MODULE_DIR + "/service.sh ] && DEP=1\n" +
-                "LEGACY=0; [ -s /data/adb/honk-ssr/config.dae ] && LEGACY=1\n" +
                 "AVER=$(cat " + ASSET_VER_PATH + " 2>/dev/null || echo 0)\n" +
                 "echo \"ARCH=$ARCH\"\n" +
                 "echo \"KVER=$KVER\"\n" +
                 "echo \"BPF=$BPF\"\n" +
                 "echo \"DEP=$DEP\"\n" +
-                "echo \"LEGACY=$LEGACY\"\n" +
                 "echo \"AVER=$AVER\"\n"
             );
             ec.rootGranted = true;
             int localVer = 0;
-            boolean legacyDeployed = false;
             for (String line : out.split("\n")) {
                 if (line.startsWith("ARCH=")) {
                     ec.arch = line.substring(5).trim();
@@ -108,13 +105,11 @@ public final class KiteCoreClient {
                     ec.bpfFsReady = "1".equals(line.substring(4).trim());
                 } else if (line.startsWith("DEP=")) {
                     ec.deployed = "1".equals(line.substring(4).trim());
-                } else if (line.startsWith("LEGACY=")) {
-                    legacyDeployed = "1".equals(line.substring(7).trim());
                 } else if (line.startsWith("AVER=")) {
                     try { localVer = Integer.parseInt(line.substring(5).trim()); } catch (Exception ignored) {}
                 }
             }
-            ec.needsSync = (ec.deployed && localVer < ASSET_VERSION) || (!ec.deployed && legacyDeployed);
+            ec.needsSync = ec.deployed && localVer < ASSET_VERSION;
             ec.detail = "内核 " + ec.kernelVersion + " (" + ec.arch + ") · eBPF " + (ec.bpfFsReady ? "就绪" : "未挂载");
         } catch (Exception e) {
             ec.rootGranted = false;
@@ -146,23 +141,9 @@ public final class KiteCoreClient {
         String sDir = stage.getAbsolutePath();
         String cmd =
             "set -e\n" +
-            "pkill -f '[h]onk_ssr/supervise.sh' 2>/dev/null || true\n" +
             "pkill -f '[k]ite_core/supervise.sh' 2>/dev/null || true\n" +
-            "pkill -f '[h]onk_ssr/traffic-daemon.sh' 2>/dev/null || true\n" +
-            "pkill -f '127.0.0.1:9528' 2>/dev/null || true\n" +
-            "P_OLD=$(pidof kite-core 2>/dev/null || true); [ -n \"$P_OLD\" ] && kill -TERM $P_OLD 2>/dev/null || true\n" +
             "P_CUR=$(pidof kite-core 2>/dev/null || true); [ -n \"$P_CUR\" ] && kill -TERM $P_CUR 2>/dev/null || true\n" +
             "mkdir -p " + BASE_DIR + "/bin " + DATA_DIR + " " + MODULE_DIR + "\n" +
-            "if [ -s /data/adb/honk-ssr/config.dae ] && [ ! -s " + CONFIG_PATH + " ]; then\n" +
-            "  cp -f /data/adb/honk-ssr/config.dae " + CONFIG_PATH + "\n" +
-            "  sed -i 's|/data/adb/honk-ssr/data|/data/adb/kite-core/data|g' " + CONFIG_PATH + "\n" +
-            "  chmod 600 " + CONFIG_PATH + "\n" +
-            "fi\n" +
-            "if [ -f /data/adb/honk-ssr/lanproxy.enabled ] && [ ! -f " + BASE_DIR + "/lanproxy.enabled ]; then cp -f /data/adb/honk-ssr/lanproxy.enabled " + BASE_DIR + "/lanproxy.enabled; fi\n" +
-            "for f in geosite.dat geoip.dat cache.db; do\n" +
-            "  if [ -s \"/data/adb/honk-ssr/data/$f\" ] && [ ! -s \"" + DATA_DIR + "/$f\" ]; then cp -f \"/data/adb/honk-ssr/data/$f\" \"" + DATA_DIR + "/$f\"; fi\n" +
-            "done\n" +
-            "rm -rf /data/adb/modules/honk_ssr /data/adb/honk-ssr\n" +
             "cp -f " + sDir + "/kite-core " + BIN_PATH + "\n" +
             "chmod 755 " + BIN_PATH + "\n" +
             "cp -f " + sDir + "/lanproxy.dex " + BASE_DIR + "/lanproxy.dex\n" +
@@ -170,7 +151,6 @@ public final class KiteCoreClient {
             "if [ ! -s " + DATA_DIR + "/geosite.dat ]; then cp -f " + sDir + "/geosite.dat " + DATA_DIR + "/geosite.dat; chmod 644 " + DATA_DIR + "/geosite.dat; fi\n" +
             "if [ ! -s " + DATA_DIR + "/geoip.dat ]; then cp -f " + sDir + "/geoip.dat " + DATA_DIR + "/geoip.dat; chmod 644 " + DATA_DIR + "/geoip.dat; fi\n" +
             "if [ ! -s " + CONFIG_PATH + " ]; then cp -f " + sDir + "/config.dae.template " + CONFIG_PATH + "; chmod 600 " + CONFIG_PATH + "; fi\n" +
-            "sed -i 's|Wcoom/honk-rules-dat|xuanmojinxue/kite-rules-dat|g' " + CONFIG_PATH + "\n" +
             "cp -f " + sDir + "/module_module.prop " + MODULE_DIR + "/module.prop\n" +
             "cp -f " + sDir + "/module_service.sh " + MODULE_DIR + "/service.sh\n" +
             "cp -f " + sDir + "/module_supervise.sh " + MODULE_DIR + "/supervise.sh\n" +
@@ -328,16 +308,16 @@ public final class KiteCoreClient {
             "URI=$(echo '" + b64 + "' | base64 -d)\n" +
             "sed -i \"/^node {/a\\\\\n  '$URI'\" " + CONFIG_PATH + "\n" +
             "P=$(pidof kite-core 2>/dev/null || true)\n" +
-            "if [ -n \"$P\" ]; then kill -TERM $P 2>/dev/null || true; fi\n" +
-            "sleep 2\n"
+            "if [ -n \"$P\" ]; then kill -HUP $P 2>/dev/null || true; fi\n" +
+            "sleep 1\n"
         );
     }
 
     public static void refreshSubscription() throws Exception {
         runSu(
             "P=$(pidof kite-core 2>/dev/null || true)\n" +
-            "if [ -n \"$P\" ]; then kill -TERM $P 2>/dev/null || true; fi\n" +
-            "sleep 3\n"
+            "if [ -n \"$P\" ]; then kill -HUP $P 2>/dev/null || true; fi\n" +
+            "sleep 2\n"
         );
     }
 
@@ -468,8 +448,8 @@ public final class KiteCoreClient {
             "fi\n" +
             "chmod 600 " + CONFIG_PATH + "\n" +
             "P=$(pidof kite-core 2>/dev/null || true)\n" +
-            "if [ -n \"$P\" ]; then kill -TERM $P 2>/dev/null || true; fi\n" +
-            "sleep 2\n"
+            "if [ -n \"$P\" ]; then kill -HUP $P 2>/dev/null || true; fi\n" +
+            "sleep 1\n"
         );
     }
 
@@ -505,8 +485,8 @@ public final class KiteCoreClient {
             "sed -i '/domain(suffix:" + cleanDom + ") .*# kite-custom/d' " + CONFIG_PATH + "\n" +
             "sed -i \"/^routing {/a\\\\\n  domain(suffix:" + cleanDom + ") -> " + safeTarget + " # kite-custom\" " + CONFIG_PATH + "\n" +
             "P=$(pidof kite-core 2>/dev/null || true)\n" +
-            "if [ -n \"$P\" ]; then kill -TERM $P 2>/dev/null || true; fi\n" +
-            "sleep 2\n"
+            "if [ -n \"$P\" ]; then kill -HUP $P 2>/dev/null || true; fi\n" +
+            "sleep 1\n"
         );
     }
 
@@ -517,8 +497,8 @@ public final class KiteCoreClient {
             "set -e\n" +
             "sed -i '/domain(suffix:" + cleanDom + ") .*# kite-custom/d' " + CONFIG_PATH + "\n" +
             "P=$(pidof kite-core 2>/dev/null || true)\n" +
-            "if [ -n \"$P\" ]; then kill -TERM $P 2>/dev/null || true; fi\n" +
-            "sleep 2\n"
+            "if [ -n \"$P\" ]; then kill -HUP $P 2>/dev/null || true; fi\n" +
+            "sleep 1\n"
         );
     }
 
