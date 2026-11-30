@@ -14,16 +14,16 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
 public final class HonkServiceClient {
-    public static final String BASE_DIR = "/data/adb/honk-ssr";
-    public static final String BIN_PATH = BASE_DIR + "/bin/honk";
+    public static final String BASE_DIR = "/data/adb/kite-core";
+    public static final String BIN_PATH = BASE_DIR + "/bin/kite-core";
     public static final String DATA_DIR = BASE_DIR + "/data";
     public static final String CONFIG_PATH = BASE_DIR + "/config.dae";
-    public static final String LOG_PATH = BASE_DIR + "/honk.log";
-    public static final String PID_PATH = BASE_DIR + "/honk.pid";
+    public static final String LOG_PATH = BASE_DIR + "/kite-core.log";
+    public static final String PID_PATH = BASE_DIR + "/kite-core.pid";
     public static final String STOP_FLAG_PATH = BASE_DIR + "/stop-request";
     public static final String ASSET_VER_PATH = BASE_DIR + "/.asset_ver";
-    public static final String MODULE_DIR = "/data/adb/modules/honk_ssr";
-    public static final int ASSET_VERSION = 2;
+    public static final String MODULE_DIR = "/data/adb/modules/kite_core";
+    public static final int ASSET_VERSION = 5;
 
     public static final class Status {
         public boolean running;
@@ -86,15 +86,18 @@ public final class HonkServiceClient {
                 "KVER=$(uname -r)\n" +
                 "BPF=0; [ -d /sys/fs/bpf ] && BPF=1\n" +
                 "DEP=0; [ -x " + BIN_PATH + " ] && [ -f " + CONFIG_PATH + " ] && [ -f " + MODULE_DIR + "/service.sh ] && DEP=1\n" +
+                "LEGACY=0; [ -s /data/adb/honk-ssr/config.dae ] && LEGACY=1\n" +
                 "AVER=$(cat " + ASSET_VER_PATH + " 2>/dev/null || echo 0)\n" +
                 "echo \"ARCH=$ARCH\"\n" +
                 "echo \"KVER=$KVER\"\n" +
                 "echo \"BPF=$BPF\"\n" +
                 "echo \"DEP=$DEP\"\n" +
+                "echo \"LEGACY=$LEGACY\"\n" +
                 "echo \"AVER=$AVER\"\n"
             );
             ec.rootGranted = true;
             int localVer = 0;
+            boolean legacyDeployed = false;
             for (String line : out.split("\n")) {
                 if (line.startsWith("ARCH=")) {
                     ec.arch = line.substring(5).trim();
@@ -105,11 +108,13 @@ public final class HonkServiceClient {
                     ec.bpfFsReady = "1".equals(line.substring(4).trim());
                 } else if (line.startsWith("DEP=")) {
                     ec.deployed = "1".equals(line.substring(4).trim());
+                } else if (line.startsWith("LEGACY=")) {
+                    legacyDeployed = "1".equals(line.substring(7).trim());
                 } else if (line.startsWith("AVER=")) {
                     try { localVer = Integer.parseInt(line.substring(5).trim()); } catch (Exception ignored) {}
                 }
             }
-            ec.needsSync = ec.deployed && localVer < ASSET_VERSION;
+            ec.needsSync = (ec.deployed && localVer < ASSET_VERSION) || (!ec.deployed && legacyDeployed);
             ec.detail = "内核 " + ec.kernelVersion + " (" + ec.arch + ") · eBPF " + (ec.bpfFsReady ? "就绪" : "未挂载");
         } catch (Exception e) {
             ec.rootGranted = false;
@@ -124,8 +129,8 @@ public final class HonkServiceClient {
             throw new RuntimeException("无法创建缓存目录");
         }
         String[] assetFiles = {
-                "honk", "geosite.dat", "geoip.dat", "lanproxy.dex", "config.dae.template",
-                "module/module.prop", "module/service.sh", "module/supervise.sh", "module/traffic-daemon.sh"
+                "kite-core", "geosite.dat", "geoip.dat", "lanproxy.dex", "config.dae.template",
+                "module/module.prop", "module/service.sh", "module/supervise.sh"
         };
         for (String rel : assetFiles) {
             File outFile = new File(stage, rel.replace('/', '_'));
@@ -141,8 +146,24 @@ public final class HonkServiceClient {
         String sDir = stage.getAbsolutePath();
         String cmd =
             "set -e\n" +
-            "mkdir -p " + BASE_DIR + "/bin " + DATA_DIR + " " + BASE_DIR + "/www " + MODULE_DIR + "\n" +
-            "cp -f " + sDir + "/honk " + BIN_PATH + "\n" +
+            "pkill -f '[h]onk_ssr/supervise.sh' 2>/dev/null || true\n" +
+            "pkill -f '[k]ite_core/supervise.sh' 2>/dev/null || true\n" +
+            "pkill -f '[h]onk_ssr/traffic-daemon.sh' 2>/dev/null || true\n" +
+            "pkill -f '127.0.0.1:9528' 2>/dev/null || true\n" +
+            "P_OLD=$(pidof kite-core 2>/dev/null || true); [ -n \"$P_OLD\" ] && kill -TERM $P_OLD 2>/dev/null || true\n" +
+            "P_CUR=$(pidof kite-core 2>/dev/null || true); [ -n \"$P_CUR\" ] && kill -TERM $P_CUR 2>/dev/null || true\n" +
+            "mkdir -p " + BASE_DIR + "/bin " + DATA_DIR + " " + MODULE_DIR + "\n" +
+            "if [ -s /data/adb/honk-ssr/config.dae ] && [ ! -s " + CONFIG_PATH + " ]; then\n" +
+            "  cp -f /data/adb/honk-ssr/config.dae " + CONFIG_PATH + "\n" +
+            "  sed -i 's|/data/adb/honk-ssr/data|/data/adb/kite-core/data|g' " + CONFIG_PATH + "\n" +
+            "  chmod 600 " + CONFIG_PATH + "\n" +
+            "fi\n" +
+            "if [ -f /data/adb/honk-ssr/lanproxy.enabled ] && [ ! -f " + BASE_DIR + "/lanproxy.enabled ]; then cp -f /data/adb/honk-ssr/lanproxy.enabled " + BASE_DIR + "/lanproxy.enabled; fi\n" +
+            "for f in geosite.dat geoip.dat cache.db; do\n" +
+            "  if [ -s \"/data/adb/honk-ssr/data/$f\" ] && [ ! -s \"" + DATA_DIR + "/$f\" ]; then cp -f \"/data/adb/honk-ssr/data/$f\" \"" + DATA_DIR + "/$f\"; fi\n" +
+            "done\n" +
+            "rm -rf /data/adb/modules/honk_ssr /data/adb/honk-ssr\n" +
+            "cp -f " + sDir + "/kite-core " + BIN_PATH + "\n" +
             "chmod 755 " + BIN_PATH + "\n" +
             "cp -f " + sDir + "/lanproxy.dex " + BASE_DIR + "/lanproxy.dex\n" +
             "chmod 644 " + BASE_DIR + "/lanproxy.dex\n" +
@@ -152,15 +173,13 @@ public final class HonkServiceClient {
             "cp -f " + sDir + "/module_module.prop " + MODULE_DIR + "/module.prop\n" +
             "cp -f " + sDir + "/module_service.sh " + MODULE_DIR + "/service.sh\n" +
             "cp -f " + sDir + "/module_supervise.sh " + MODULE_DIR + "/supervise.sh\n" +
-            "cp -f " + sDir + "/module_traffic-daemon.sh " + MODULE_DIR + "/traffic-daemon.sh\n" +
             "chmod 644 " + MODULE_DIR + "/module.prop\n" +
-            "chmod 755 " + MODULE_DIR + "/service.sh " + MODULE_DIR + "/supervise.sh " + MODULE_DIR + "/traffic-daemon.sh\n" +
+            "chmod 755 " + MODULE_DIR + "/service.sh " + MODULE_DIR + "/supervise.sh\n" +
             "echo " + ASSET_VERSION + " > " + ASSET_VER_PATH + "\n" +
             "rm -f " + MODULE_DIR + "/disable " + STOP_FLAG_PATH + "\n" +
             "rm -rf " + sDir + "\n" +
             "if [ -x /data/adb/modules/daenext/bin/daenextctl ]; then /data/adb/modules/daenext/bin/daenextctl stop >/dev/null 2>&1 || true; touch /data/adb/modules/daenext/disable; fi\n" +
-            "if ! pgrep -f '[h]onk_ssr/supervise.sh' >/dev/null 2>&1; then setsid /system/bin/sh " + MODULE_DIR + "/supervise.sh >/dev/null 2>&1 </dev/null & fi\n" +
-            "if ! pgrep -f '[h]onk_ssr/traffic-daemon.sh' >/dev/null 2>&1; then setsid /system/bin/sh " + MODULE_DIR + "/traffic-daemon.sh >/dev/null 2>&1 </dev/null & fi\n" +
+            "if ! pgrep -f '[k]ite_core/supervise.sh' >/dev/null 2>&1; then setsid /system/bin/sh " + MODULE_DIR + "/supervise.sh >/dev/null 2>&1 </dev/null & fi\n" +
             "sleep 2\n";
         runSu(cmd);
     }
@@ -173,7 +192,7 @@ public final class HonkServiceClient {
                     "BIN=0; [ -x " + BIN_PATH + " ] && BIN=1\n" +
                     "MOD=0; [ -f " + MODULE_DIR + "/service.sh ] && MOD=1\n" +
                     "PID=''; if [ -f " + PID_PATH + " ]; then P=$(cat " + PID_PATH + " 2>/dev/null); if [ -n \"$P\" ] && kill -0 \"$P\" 2>/dev/null; then PID=$P; fi; fi\n" +
-                    "if [ -z \"$PID\" ]; then PID=$(pidof honk 2>/dev/null | awk '{print $1}'); fi\n" +
+                    "if [ -z \"$PID\" ]; then PID=$(pidof kite-core 2>/dev/null | awk '{print $1}'); fi\n" +
                     "SUB=$(grep -oE \"https?://[^'\\\"]*\" " + CONFIG_PATH + " 2>/dev/null | head -n 1 | sed -E \"s/(token=)[A-Za-z0-9]{4}[A-Za-z0-9]*/\\1****/\")\n" +
                     "echo \"BIN=$BIN\"\n" +
                     "echo \"MOD=$MOD\"\n" +
@@ -217,14 +236,14 @@ public final class HonkServiceClient {
     public static void start() throws Exception {
         runSu(
             "set -e\n" +
-            "[ -x " + BIN_PATH + " ] || { echo 'honk binary missing'; exit 1; }\n" +
+            "[ -x " + BIN_PATH + " ] || { echo 'kite-core binary missing'; exit 1; }\n" +
             "[ -f " + CONFIG_PATH + " ] || { echo 'config.dae missing'; exit 1; }\n" +
             "if [ -x /data/adb/modules/daenext/bin/daenextctl ]; then /data/adb/modules/daenext/bin/daenextctl stop >/dev/null 2>&1 || true; fi\n" +
             "rm -f " + STOP_FLAG_PATH + "\n" +
-            "P=$(pidof honk 2>/dev/null || true)\n" +
+            "P=$(pidof kite-core 2>/dev/null || true)\n" +
             "if [ -n \"$P\" ]; then exit 0; fi\n" +
             "mkdir -p " + DATA_DIR + "\n" +
-            "nohup " + BIN_PATH + " -d " + DATA_DIR + " -c " + CONFIG_PATH + " --store db >> " + LOG_PATH + " 2>&1 </dev/null &\n" +
+            "nohup " + BIN_PATH + " -d " + DATA_DIR + " -c " + CONFIG_PATH + " >> " + LOG_PATH + " 2>&1 </dev/null &\n" +
             "echo $! > " + PID_PATH + "\n" +
             "sleep 1\n"
         );
@@ -235,9 +254,9 @@ public final class HonkServiceClient {
             "touch " + STOP_FLAG_PATH + "\n" +
             "P=''\n" +
             "if [ -f " + PID_PATH + " ]; then P=$(cat " + PID_PATH + " 2>/dev/null); fi\n" +
-            "if [ -z \"$P\" ]; then P=$(pidof honk 2>/dev/null || true); fi\n" +
+            "if [ -z \"$P\" ]; then P=$(pidof kite-core 2>/dev/null || true); fi\n" +
             "if [ -n \"$P\" ]; then kill -TERM $P 2>/dev/null || true; fi\n" +
-            "i=0; while [ $i -lt 15 ]; do if ! pidof honk >/dev/null 2>&1; then break; fi; sleep 0.2; i=$((i+1)); done\n" +
+            "i=0; while [ $i -lt 15 ]; do if ! pidof kite-core >/dev/null 2>&1; then break; fi; sleep 0.2; i=$((i+1)); done\n" +
             "rm -f " + PID_PATH + "\n"
         );
     }
@@ -307,7 +326,7 @@ public final class HonkServiceClient {
             "set -e\n" +
             "URI=$(echo '" + b64 + "' | base64 -d)\n" +
             "sed -i \"/^node {/a\\\\\n  '$URI'\" " + CONFIG_PATH + "\n" +
-            "P=$(pidof honk 2>/dev/null || true)\n" +
+            "P=$(pidof kite-core 2>/dev/null || true)\n" +
             "if [ -n \"$P\" ]; then kill -TERM $P 2>/dev/null || true; fi\n" +
             "sleep 2\n"
         );
@@ -315,7 +334,7 @@ public final class HonkServiceClient {
 
     public static void refreshSubscription() throws Exception {
         runSu(
-            "P=$(pidof honk 2>/dev/null || true)\n" +
+            "P=$(pidof kite-core 2>/dev/null || true)\n" +
             "if [ -n \"$P\" ]; then kill -TERM $P 2>/dev/null || true; fi\n" +
             "sleep 3\n"
         );
@@ -359,7 +378,7 @@ public final class HonkServiceClient {
             sb.append("  sed -i '/sip(192\\.168\\.42\\.0\\/24)/d' ").append(CONFIG_PATH).append("\n");
             sb.append("  sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1 || true\n");
         }
-        sb.append("  P=$(pidof honk 2>/dev/null || true)\n");
+        sb.append("  P=$(pidof kite-core 2>/dev/null || true)\n");
         sb.append("  if [ -n \"$P\" ]; then kill -TERM $P 2>/dev/null || true; fi\n");
         sb.append("fi\n");
 
@@ -447,7 +466,7 @@ public final class HonkServiceClient {
             "  sed -i \"s|filter: !name('direct', 'block', |filter: !name('direct', 'block', '$TGT', |g\" " + CONFIG_PATH + "\n" +
             "fi\n" +
             "chmod 600 " + CONFIG_PATH + "\n" +
-            "P=$(pidof honk 2>/dev/null || true)\n" +
+            "P=$(pidof kite-core 2>/dev/null || true)\n" +
             "if [ -n \"$P\" ]; then kill -TERM $P 2>/dev/null || true; fi\n" +
             "sleep 2\n"
         );
@@ -484,7 +503,7 @@ public final class HonkServiceClient {
             "set -e\n" +
             "sed -i '/domain(suffix:" + cleanDom + ") .*# kite-custom/d' " + CONFIG_PATH + "\n" +
             "sed -i \"/^routing {/a\\\\\n  domain(suffix:" + cleanDom + ") -> " + safeTarget + " # kite-custom\" " + CONFIG_PATH + "\n" +
-            "P=$(pidof honk 2>/dev/null || true)\n" +
+            "P=$(pidof kite-core 2>/dev/null || true)\n" +
             "if [ -n \"$P\" ]; then kill -TERM $P 2>/dev/null || true; fi\n" +
             "sleep 2\n"
         );
@@ -496,7 +515,7 @@ public final class HonkServiceClient {
         runSu(
             "set -e\n" +
             "sed -i '/domain(suffix:" + cleanDom + ") .*# kite-custom/d' " + CONFIG_PATH + "\n" +
-            "P=$(pidof honk 2>/dev/null || true)\n" +
+            "P=$(pidof kite-core 2>/dev/null || true)\n" +
             "if [ -n \"$P\" ]; then kill -TERM $P 2>/dev/null || true; fi\n" +
             "sleep 2\n"
         );

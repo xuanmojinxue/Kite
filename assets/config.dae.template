@@ -15,7 +15,7 @@ global {
   nfqueue_enable: false
   bootstrap_resolver: '223.5.5.5:53'
   fallback_resolver: '119.29.29.29:53'
-  data_dir: '/data/adb/honk-ssr/data'
+  data_dir: '/data/adb/kite-core/data'
   preconnect_node_count: 2
   udp_warm_node_count: 2
 }

@@ -1,22 +1,22 @@
 #!/system/bin/sh
-BASE=/data/adb/honk-ssr
-BIN="$BASE/bin/honk"
+BASE=/data/adb/kite-core
+BIN="$BASE/bin/kite-core"
 DATA="$BASE/data"
 CFG="$BASE/config.dae"
-LOG="$BASE/honk.log"
-PIDFILE="$BASE/honk.pid"
+LOG="$BASE/kite-core.log"
+PIDFILE="$BASE/kite-core.pid"
 STOP_FLAG="$BASE/stop-request"
 
 while true; do
-  if [ -f "$STOP_FLAG" ] || [ -f /data/adb/modules/honk_ssr/disable ]; then
+  if [ -f "$STOP_FLAG" ] || [ -f /data/adb/modules/kite_core/disable ]; then
     sleep 3
     continue
   fi
   if [ -x "$BIN" ] && [ -f "$CFG" ]; then
-    P=$(pidof honk 2>/dev/null || true)
+    P=$(pidof kite-core 2>/dev/null || true)
     if [ -z "$P" ]; then
       mkdir -p "$DATA"
-      "$BIN" -d "$DATA" -c "$CFG" --store db >> "$LOG" 2>&1 &
+      "$BIN" -d "$DATA" -c "$CFG" >> "$LOG" 2>&1 &
       CHILD=$!
       echo "$CHILD" > "$PIDFILE"
       wait "$CHILD"

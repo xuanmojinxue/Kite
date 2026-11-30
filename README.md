@@ -4,7 +4,7 @@ Android Root **eBPF 透明代理**控制器。基于 `honk` 内核与 KernelSU/M
 
 ## 特性
 
-- **自包含自动部署**：APK 内置 `honk` 内核、`geosite.dat` / `geoip.dat` 规则库与模块守护脚本，安装后自动部署同步，无需手动配置环境。
+- **自包含自动部署**：APK 内置定制精简版 **KiteCore**（基于 `honk-core` 裁剪掉冗余内嵌 WebUI 并新增 `/kite/status` 状态快照接口）、`geosite.dat` / `geoip.dat` 规则库与 KernelSU 守护脚本，安装后自动部署同步，无需额外外挂流量守护进程。
 - **订阅与节点管理**：
   - 支持多订阅链接管理（添加 / 删除 / 手动更新）
   - 支持从剪贴板导入单节点
@@ -25,7 +25,7 @@ Android Root **eBPF 透明代理**控制器。基于 `honk` 内核与 KernelSU/M
 python3 build.py
 ```
 
-构建产物输出至 `dist/GhostPlane-v0.2.0.apk`（首次构建会自动在 `private/` 下生成本地签名证书，该目录已在 `.gitignore` 中忽略）。
+构建产物输出至 `dist/GhostPlane-v0.2.1.apk`（首次构建会自动在 `private/` 下生成本地签名证书，该目录已在 `.gitignore` 中忽略）。
 
 ## 运行环境要求
 

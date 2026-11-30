@@ -351,7 +351,7 @@ public class MainActivity extends Activity {
             final ClashApiClient.Snapshot finalSnap = snap;
             ClashApiClient.setActiveTrafficNode(snap.currentNode);
             if (st.running && snap.currentNode != null && !snap.currentNode.isEmpty()) {
-                long[] daemonTot = ClashApiClient.fetchDaemonNodeTotal(snap.currentNode);
+                long[] daemonTot = ClashApiClient.fetchKernelNodeTotal(snap.currentNode);
                 if (daemonTot != null) {
                     ClashApiClient.seedNodeTraffic(snap.currentNode, daemonTot[0], daemonTot[1]);
                     totalUp = daemonTot[0];
@@ -411,7 +411,7 @@ public class MainActivity extends Activity {
             if (!lastEnv.rootGranted) {
                 msg.append("• 请先在 KernelSU / Magisk 中授权 GhostPlane Root 权限，然后点此卡片重新检测。");
             } else if (!lastEnv.deployed) {
-                msg.append("• 点此卡片一键释放内置 honk 核心、规则库与开机守护模块（无需任何外部文件）。");
+                msg.append("• 点此卡片一键释放内置 KiteCore 核心、规则库与开机守护模块（无需任何外部文件）。");
             } else {
                 msg.append("• 已就绪，点击右下角纸飞机启动代理\n• 当前订阅: ")
                         .append(currentSubMasked.isEmpty() ? "未配置（点右上角 + 添加）" : currentSubMasked);
