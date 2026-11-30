@@ -1,4 +1,4 @@
-package io.github.ghostplane;
+package io.github.kite;
 
 import android.content.Context;
 
@@ -23,7 +23,7 @@ public final class KiteCoreClient {
     public static final String STOP_FLAG_PATH = BASE_DIR + "/stop-request";
     public static final String ASSET_VER_PATH = BASE_DIR + "/.asset_ver";
     public static final String MODULE_DIR = "/data/adb/modules/kite_core";
-    public static final int ASSET_VERSION = 7;
+    public static final int ASSET_VERSION = 8;
 
     public static final class Status {
         public boolean running;
@@ -47,6 +47,11 @@ public final class KiteCoreClient {
 
     public static final class CustomRule {
         public String domain;
+        public String target; // direct | 总模式 | block
+    }
+
+    public static final class AppRule {
+        public String packageName;
         public String target; // direct | 总模式 | block
     }
 
@@ -119,7 +124,7 @@ public final class KiteCoreClient {
     }
 
     public static void deployFromAssets(Context ctx) throws Exception {
-        File stage = new File(ctx.getCacheDir(), "gp_stage");
+        File stage = new File(ctx.getCacheDir(), "kite_stage");
         if (!stage.exists() && !stage.mkdirs()) {
             throw new RuntimeException("无法创建缓存目录");
         }
@@ -143,7 +148,11 @@ public final class KiteCoreClient {
             "set -e\n" +
             "pkill -f '[k]ite_core/supervise.sh' 2>/dev/null || true\n" +
             "P_CUR=$(pidof kite-core 2>/dev/null || true); [ -n \"$P_CUR\" ] && kill -TERM $P_CUR 2>/dev/null || true\n" +
+            "sleep 1\n" +
+            "ip link del dae0 2>/dev/null || true\n" +
+            "ip netns del daens 2>/dev/null || true\n" +
             "mkdir -p " + BASE_DIR + "/bin " + DATA_DIR + " " + MODULE_DIR + "\n" +
+            "rm -f " + BIN_PATH + "\n" +
             "cp -f " + sDir + "/kite-core " + BIN_PATH + "\n" +
             "chmod 755 " + BIN_PATH + "\n" +
             "cp -f " + sDir + "/lanproxy.dex " + BASE_DIR + "/lanproxy.dex\n" +
@@ -306,18 +315,27 @@ public final class KiteCoreClient {
         runSu(
             "set -e\n" +
             "URI=$(echo '" + b64 + "' | base64 -d)\n" +
-            "sed -i \"/^node {/a\\\\\n  '$URI'\" " + CONFIG_PATH + "\n" +
-            "P=$(pidof kite-core 2>/dev/null || true)\n" +
-            "if [ -n \"$P\" ]; then kill -HUP $P 2>/dev/null || true; fi\n" +
-            "sleep 1\n"
+            "sed -i \"/^node {/a\\\\\n  '$URI'\" " + CONFIG_PATH + "\n"
         );
+        reloadOrSignal();
     }
 
     public static void refreshSubscription() throws Exception {
+        reloadOrSignal();
+        Thread.sleep(1500);
+    }
+
+    public static void reloadOrSignal() throws Exception {
+        String err = ClashApiClient.reloadConfigOrError();
+        if (err == null) {
+            return;
+        }
+        if (!err.startsWith("UNREACHABLE:")) {
+            throw new RuntimeException(err);
+        }
         runSu(
             "P=$(pidof kite-core 2>/dev/null || true)\n" +
-            "if [ -n \"$P\" ]; then kill -HUP $P 2>/dev/null || true; fi\n" +
-            "sleep 2\n"
+            "if [ -n \"$P\" ]; then kill -HUP $P 2>/dev/null || true; fi\n"
         );
     }
 
@@ -366,7 +384,7 @@ public final class KiteCoreClient {
         if (lanProxy) {
             sb.append("touch ").append(BASE_DIR).append("/lanproxy.enabled\n");
             sb.append("if ! pgrep -f '[L]anProxyServer' >/dev/null 2>&1; then\n");
-            sb.append("  CLASSPATH=").append(BASE_DIR).append("/lanproxy.dex setsid /system/bin/app_process64 /system/bin io.github.ghostplane.LanProxyServer 7890 >/dev/null 2>&1 </dev/null &\n");
+            sb.append("  CLASSPATH=").append(BASE_DIR).append("/lanproxy.dex setsid /system/bin/app_process64 /system/bin io.github.kite.LanProxyServer 7890 >/dev/null 2>&1 </dev/null &\n");
             sb.append("fi\n");
         } else {
             sb.append("rm -f ").append(BASE_DIR).append("/lanproxy.enabled\n");
@@ -446,11 +464,9 @@ public final class KiteCoreClient {
             "  sed -i \"s|filter: !name('direct', 'block')|filter: !name('direct', 'block', '$TGT')|g\" " + CONFIG_PATH + "\n" +
             "  sed -i \"s|filter: !name('direct', 'block', |filter: !name('direct', 'block', '$TGT', |g\" " + CONFIG_PATH + "\n" +
             "fi\n" +
-            "chmod 600 " + CONFIG_PATH + "\n" +
-            "P=$(pidof kite-core 2>/dev/null || true)\n" +
-            "if [ -n \"$P\" ]; then kill -HUP $P 2>/dev/null || true; fi\n" +
-            "sleep 1\n"
+            "chmod 600 " + CONFIG_PATH + "\n"
         );
+        reloadOrSignal();
     }
 
     public static java.util.List<CustomRule> listCustomRules() {
@@ -483,11 +499,9 @@ public final class KiteCoreClient {
         runSu(
             "set -e\n" +
             "sed -i '/domain(suffix:" + cleanDom + ") .*# kite-custom/d' " + CONFIG_PATH + "\n" +
-            "sed -i \"/^routing {/a\\\\\n  domain(suffix:" + cleanDom + ") -> " + safeTarget + " # kite-custom\" " + CONFIG_PATH + "\n" +
-            "P=$(pidof kite-core 2>/dev/null || true)\n" +
-            "if [ -n \"$P\" ]; then kill -HUP $P 2>/dev/null || true; fi\n" +
-            "sleep 1\n"
+            "sed -i \"/^routing {/a\\\\\n  domain(suffix:" + cleanDom + ") -> " + safeTarget + " # kite-custom\" " + CONFIG_PATH + "\n"
         );
+        reloadOrSignal();
     }
 
     public static void deleteCustomRule(String domain) throws Exception {
@@ -495,11 +509,47 @@ public final class KiteCoreClient {
         if (cleanDom.isEmpty()) return;
         runSu(
             "set -e\n" +
-            "sed -i '/domain(suffix:" + cleanDom + ") .*# kite-custom/d' " + CONFIG_PATH + "\n" +
-            "P=$(pidof kite-core 2>/dev/null || true)\n" +
-            "if [ -n \"$P\" ]; then kill -HUP $P 2>/dev/null || true; fi\n" +
-            "sleep 1\n"
+            "sed -i '/domain(suffix:" + cleanDom + ") .*# kite-custom/d' " + CONFIG_PATH + "\n"
         );
+        reloadOrSignal();
+    }
+
+    public static java.util.Map<String, String> listAppRules() {
+        java.util.Map<String, String> map = new java.util.HashMap<>();
+        try {
+            String out = runSu("grep '# kite-app:' " + CONFIG_PATH + " 2>/dev/null || true\n");
+            for (String line : out.split("\n")) {
+                line = line.trim();
+                int arrow = line.indexOf("->");
+                int tag = line.indexOf("# kite-app:");
+                if (arrow > 0 && tag > arrow) {
+                    String target = line.substring(arrow + 2, tag).trim();
+                    String pkg = line.substring(tag + 11).trim();
+                    if (!pkg.isEmpty()) {
+                        map.put(pkg, target);
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return map;
+    }
+
+    public static void setAppRule(String packageName, String target) throws Exception {
+        String cleanPkg = packageName.trim().replaceAll("[^A-Za-z0-9._-]", "");
+        if (cleanPkg.isEmpty()) return;
+        String comm = cleanPkg.length() > 15 ? cleanPkg.substring(0, 15) : cleanPkg;
+        StringBuilder sb = new StringBuilder();
+        sb.append("set -e\n");
+        sb.append("sed -i '/# kite-app:").append(cleanPkg.replace(".", "\\.")).append("$/d' ").append(CONFIG_PATH).append("\n");
+        if (!"default".equals(target) && !target.isEmpty()) {
+            String safeTarget = ("direct".equals(target) || "block".equals(target)) ? target : "总模式";
+            sb.append("sed -i \"/^routing {/a\\\\\n  pname('").append(comm).append("') -> ")
+              .append(safeTarget).append(" # kite-app:").append(cleanPkg).append("\" ")
+              .append(CONFIG_PATH).append("\n");
+        }
+        runSu(sb.toString());
+        reloadOrSignal();
     }
 
     public static String readLogs() {

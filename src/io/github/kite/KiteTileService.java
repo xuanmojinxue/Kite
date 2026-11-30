@@ -1,4 +1,4 @@
-package io.github.ghostplane;
+package io.github.kite;
 
 import android.service.quicksettings.Tile;
 import android.service.quicksettings.TileService;
@@ -6,7 +6,7 @@ import android.service.quicksettings.TileService;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public class GhostTileService extends TileService {
+public class KiteTileService extends TileService {
     private final ExecutorService ioPool = Executors.newSingleThreadExecutor();
 
     @Override

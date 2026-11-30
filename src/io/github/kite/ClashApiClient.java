@@ -1,4 +1,4 @@
-package io.github.ghostplane;
+package io.github.kite;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -134,7 +134,7 @@ public final class ClashApiClient {
                     if (conn != null) conn.disconnect();
                 }
             }
-        }, "ghostplane-traffic-stream");
+        }, "kite-traffic-stream");
         t.setDaemon(true);
         trafficThread = t;
         t.start();
@@ -247,6 +247,10 @@ public final class ClashApiClient {
         request("PUT", BASE + "/proxies/" + encode("总模式"), mainBody.toString());
 
         // Close existing connections so browsers/apps switch immediately
+        closeAllConnections();
+    }
+
+    public static void closeAllConnections() {
         try {
             request("DELETE", BASE + "/connections", null);
         } catch (Exception ignored) {
@@ -300,39 +304,138 @@ public final class ClashApiClient {
         return map;
     }
 
-    public static String fetchConnectionsText() {
+    public static final class ConnItem {
+        public String id = "";
+        public String process = "";
+        public String host = "";
+        public String rule = "";
+        public String proxy = "";
+        public String category = "proxy"; // proxy | direct | block
+    }
+
+    public static String reloadConfigOrError() {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(BASE + "/kite/reload").openConnection();
+            conn.setRequestMethod("POST");
+            conn.setConnectTimeout(1500);
+            conn.setReadTimeout(4000);
+            int code = conn.getResponseCode();
+            BufferedReader br = new BufferedReader(new InputStreamReader(
+                    code >= 400 ? conn.getErrorStream() : conn.getInputStream(), StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while (br != null && (line = br.readLine()) != null) sb.append(line);
+            if (code == 200) return null;
+            try {
+                JSONObject obj = new JSONObject(sb.toString());
+                String err = obj.optString("error", obj.optString("message", sb.toString()));
+                return err.isEmpty() ? ("HTTP " + code) : err;
+            } catch (Exception ignored) {
+                return "HTTP " + code + ": " + sb;
+            }
+        } catch (Exception e) {
+            return "UNREACHABLE:" + e.getMessage();
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    public static void setPowerMode(boolean sleep) {
+        try {
+            request("POST", BASE + "/kite/power", "{\"mode\":\"" + (sleep ? "sleep" : "active") + "\"}", 2500);
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static void notifyNetChange() {
+        try {
+            request("POST", BASE + "/kite/net-change", "{}", 3000);
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static boolean flushDnsCache() {
+        try {
+            request("POST", BASE + "/cache/dns/flush", "{}", 3000);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public static boolean closeConnection(String id) {
+        if (id == null || id.isEmpty()) return false;
+        try {
+            request("DELETE", BASE + "/connections/" + encode(id), null, 3000);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public static String testRoute(String domain) {
+        try {
+            String res = request("GET", BASE + "/kite/route-test?domain=" + encode(domain), null, 3000);
+            JSONObject obj = new JSONObject(res);
+            String out = obj.optString("outbound", "");
+            String rType = obj.optString("rule_type", "");
+            String rPay = obj.optString("rule_payload", "");
+            String outLabel = "direct".equalsIgnoreCase(out) ? "直连 (direct)"
+                    : ("block".equalsIgnoreCase(out) || "广告拦截".equals(out) ? "拦截 (" + out + ")" : "代理 (" + out + ")");
+            return "出口: " + outLabel + "\n命中规则: " + rType + (rPay.isEmpty() ? "" : (" (" + rPay + ")"));
+        } catch (Exception e) {
+            return "分流诊断失败: " + e.getMessage();
+        }
+    }
+
+    public static String fetchKiteFooterLine() {
+        try {
+            String body = request("GET", BASE + "/kite/status", null, 2000);
+            JSONObject obj = new JSONObject(body);
+            String ver = obj.optString("version", "KiteCore");
+            long rssMb = obj.optLong("rss_bytes", 0) / (1024 * 1024);
+            long upSec = obj.optLong("uptime_sec", 0);
+            String pwr = "sleep".equals(obj.optString("power_mode", "active")) ? "息屏省电" : "活跃";
+            String upStr = upSec >= 3600 ? ((upSec / 3600) + "h" + ((upSec % 3600) / 60) + "m") : ((upSec / 60) + "m");
+            return ver + " · 内存 " + rssMb + " MB · 运行 " + upStr + " · " + pwr;
+        } catch (Exception e) {
+            return "KiteCore 未运行";
+        }
+    }
+
+    public static List<ConnItem> fetchConnections() {
+        List<ConnItem> list = new ArrayList<>();
         try {
             String res = request("GET", BASE + "/connections", null);
             JSONObject obj = new JSONObject(res);
             JSONArray arr = obj.optJSONArray("connections");
-            if (arr == null || arr.length() == 0) {
-                return "当前没有活跃连接";
-            }
-            StringBuilder sb = new StringBuilder();
-            int show = Math.min(arr.length(), 40);
-            sb.append("活跃连接数: ").append(arr.length()).append("\n\n");
-            for (int i = 0; i < show; i++) {
+            if (arr == null) return list;
+            for (int i = 0; i < arr.length(); i++) {
                 JSONObject c = arr.optJSONObject(i);
                 if (c == null) continue;
+                ConnItem item = new ConnItem();
+                item.id = c.optString("id", "");
                 JSONObject meta = c.optJSONObject("metadata");
-                String host = meta != null ? meta.optString("host", "") : "";
-                if (host.isEmpty() && meta != null) host = meta.optString("destinationIP", "");
-                String proc = meta != null ? meta.optString("process", "") : "";
-                String rule = c.optString("rule", "");
-                JSONArray chains = c.optJSONArray("chains");
-                String proxy = (chains != null && chains.length() > 0) ? chains.optString(0, "") : "";
-                sb.append("• ");
-                if (!proc.isEmpty()) sb.append("[").append(proc).append("] ");
-                sb.append(host);
-                if (!rule.isEmpty() || !proxy.isEmpty()) {
-                    sb.append("\n  → ").append(rule).append(" / ").append(proxy);
+                if (meta != null) {
+                    item.host = meta.optString("host", "");
+                    if (item.host.isEmpty()) item.host = meta.optString("destinationIP", "");
+                    item.process = meta.optString("process", "");
                 }
-                sb.append("\n");
+                item.rule = c.optString("rule", "");
+                JSONArray chains = c.optJSONArray("chains");
+                if (chains != null && chains.length() > 0) {
+                    item.proxy = chains.optString(0, "");
+                }
+                String pLow = item.proxy.toLowerCase(java.util.Locale.US);
+                if (pLow.contains("direct")) item.category = "direct";
+                else if (pLow.contains("block") || pLow.contains("reject") || item.proxy.contains("拦截")) item.category = "block";
+                else item.category = "proxy";
+                list.add(item);
             }
-            return sb.toString().trim();
-        } catch (Exception e) {
-            return "读取连接失败: " + e.getMessage();
+        } catch (Exception ignored) {
         }
+        return list;
     }
 
     public static String fetchExitIpInfo() {

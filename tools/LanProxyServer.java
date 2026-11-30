@@ -1,4 +1,4 @@
-package io.github.ghostplane;
+package io.github.kite;
 
 import java.io.IOException;
 import java.io.InputStream;

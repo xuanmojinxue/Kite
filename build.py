@@ -1,4 +1,4 @@
-"""Dependency-free native Android build for GhostPlane (SDK 34, build-tools 34.0.0, JDK 21)."""
+"""Dependency-free native Android build for Kite (SDK 34, build-tools 34.0.0, JDK 21)."""
 import argparse
 import hashlib
 import json
@@ -45,9 +45,9 @@ if not args.unsigned:
     password_file.write_text(password, encoding='utf8')
     if not key.exists():
         run(binary(JAVA, 'keytool'), '-genkeypair', '-keystore', key, '-storetype', 'PKCS12',
-            '-storepass:file', password_file, '-keypass:file', password_file, '-alias', 'ghostplane',
+            '-storepass:file', password_file, '-keypass:file', password_file, '-alias', 'kite',
             '-keyalg', 'RSA', '-keysize', '3072', '-validity', '10000',
-            '-dname', 'CN=GhostPlane, O=GhostPlane, C=CN')
+            '-dname', 'CN=Kite, O=Kite, C=CN')
 
 # 1. Compile LanProxyServer -> assets/lanproxy.dex
 lp_classes = BUILD / 'lp_classes'
@@ -61,7 +61,7 @@ for p in lp_dex.rglob('*.dex'):
 run(binary(JAVA, 'javac'), '-encoding', 'UTF-8', '-source', '11', '-target', '11',
     '-d', lp_classes, ROOT / 'tools/LanProxyServer.java')
 run(binary(JAVA, 'java'), '-cp', TOOLS / 'lib/d8.jar', 'com.android.tools.r8.D8',
-    '--min-api', '26', '--output', lp_dex, lp_classes / 'io/github/ghostplane/LanProxyServer.class')
+    '--min-api', '26', '--output', lp_dex, lp_classes / 'io/github/kite/LanProxyServer.class')
 (ROOT / 'assets/lanproxy.dex').write_bytes((lp_dex / 'classes.dex').read_bytes())
 
 # 2. Compile & link Android resources + assets
@@ -83,7 +83,7 @@ run(binary(TOOLS, 'aapt2'), 'link', '-I', JAR, '--manifest', ROOT / 'AndroidMani
 sources = list((ROOT / 'src').rglob('*.java')) + list(generated.rglob('*.java'))
 argfile = BUILD / 'sources.txt'
 argfile.write_text('\n'.join('"' + str(p) + '"' for p in sources), encoding='utf8')
-run(binary(JAVA, 'javac'), '-encoding', 'UTF-8', '-source', '11', '-target', '11',
+run(binary(JAVA, 'javac'), '-encoding', 'UTF-8', '-source', '8', '-target', '8',
     '-classpath', str(JAR), '-d', classes, '@' + str(argfile))
 
 class_jar = BUILD / 'classes.jar'
@@ -105,9 +105,9 @@ if args.unsigned:
     raise SystemExit(0)
 
 version = ET.parse(ROOT / 'AndroidManifest.xml').getroot().get('{http://schemas.android.com/apk/res/android}versionName')
-apk = DIST / f'GhostPlane-v{version}.apk'
+apk = DIST / f'Kite-v{version}.apk'
 run(binary(JAVA, 'java'), '-jar', TOOLS / 'lib/apksigner.jar', 'sign', '--ks', key,
-    '--ks-key-alias', 'ghostplane', '--ks-pass', 'file:' + str(password_file),
+    '--ks-key-alias', 'kite', '--ks-pass', 'file:' + str(password_file),
     '--out', apk, aligned)
 run(binary(JAVA, 'java'), '-jar', TOOLS / 'lib/apksigner.jar', 'verify', '--print-certs', apk)
 print(json.dumps({'apk': str(apk), 'bytes': apk.stat().st_size,

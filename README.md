@@ -1,21 +1,23 @@
 # Kite
 
-Android Root **eBPF 透明代理**控制器。基于 `honk` 内核与 KernelSU/Magisk 模块守护，无需占用 Android VPN 通道，开箱即用。
+Android Root **eBPF 透明代理**与移动端定制 **KiteCore** 内核控制器（包名 `io.github.kite`）。无需占用 Android VPN 通道，开箱即用。
 
-## 特性
+## 核心特性
 
-- **自包含自动部署**：APK 内置定制精简版 **KiteCore**（基于 `honk-core` 裁剪掉冗余内嵌 WebUI 并新增 `/kite/status` 状态快照接口）、`geosite.dat` / `geoip.dat` 规则库与 KernelSU 守护脚本，安装后自动部署同步，无需额外外挂流量守护进程。
-- **订阅与节点管理**：
-  - 支持多订阅链接管理（添加 / 删除 / 手动更新）
-  - 支持从剪贴板导入单节点
-  - 长按节点卡片支持 **节点测速 / 分享节点 / 删除节点**
-  - 切换节点后自动获取并提示当前出口 IP 与归属地
-- **分流与系统集成**：
-  - 支持全局模式切换（智能策略 / 手动选择 / 直连 / 拦截）
-  - 支持自定义域名分流规则（代理 / 直连 / 拦截）
-  - 支持局域网 HTTP 代理开关（`7890` 端口）
-  - 支持系统下拉控制中心快捷磁贴（Quick Settings Tile）
-- **轻量原生构建**：无 Gradle 依赖，纯 Java + `aapt2` / `javac` / `d8` / `apksigner` 构建。
+### 1. 移动端深度定制内核（KiteCore）
+- **纯粹现代协议栈**：仅保留 `VLESS`（Reality / Vision / TLS / TCP / WebSocket）、`Hysteria2`（QUIC）与 `Trojan`，彻底移除老旧臃肿协议与冗余桌面依赖。
+- **息屏低功耗模式（`/kite/power` + 背光自动感知）**：息屏后自动拉长 eBPF Map 清扫周期、暂停后台探活与连接预热，释放空闲会话，亮屏瞬间满血恢复。
+- **Wi-Fi ↔ 5G 切网毫秒级自愈（`/kite/net-change` + Netlink 路由监听）**：切网瞬间清空失效连接池、释放旧网卡 QUIC 会话、刷新 DNS 缓存并平滑重绑出口网卡。
+- **双路并发 DNS Bootstrap 与安卓网关兜底**：主备 Bootstrap 200ms 竞速查询，超时自动回退系统 `getprop net.dns1` 网关 DNS，防止校园网/酒店 Wi-Fi 失联。
+- **快速故障熔断与语法预检热重载（`/kite/reload`）**：当前节点连续握手失败时快速降权秒切；配置热重载前做完整语法校验并向客户端回显行号报错，不断开现有连接。
+
+### 2. 原生轻量客户端（Kite）
+- **自包含自动部署**：内置 `KiteCore`、自建规则库（[`kite-rules-dat`](https://github.com/xuanmojinxue/kite-rules-dat)，每日两次自动构建）与 KernelSU 守护模块。
+- **节点与测速**：多订阅管理、剪贴板导入、切换节点自动提示出口 IP、右上角「一键测速」、长按节点支持 **延迟测速 / 512KB 真实带宽测速 / 分享 / 删除**。
+- **分流与 eBPF 应用防火墙**：
+  - 自定义域名分流 + **一键分流命中诊断**（`/kite/route-test`）
+  - **应用分流与防火墙**：eBPF 内核级按应用包名设置 **强制代理 / 强制直连 / 禁止联网**
+- **实时连接观测**：支持按「全部 / 代理 / 直连 / 拦截」筛选活跃连接，点击单条连接可直接掐断。
 
 ## 构建
 
@@ -25,18 +27,13 @@ Android Root **eBPF 透明代理**控制器。基于 `honk` 内核与 KernelSU/M
 python3 build.py
 ```
 
-构建产物输出至 `dist/GhostPlane-v0.2.1.apk`（首次构建会自动在 `private/` 下生成本地签名证书，该目录已在 `.gitignore` 中忽略）。
-
-## 运行环境要求
-
-- 已获取 Root 权限的 Android 设备（推荐 **KernelSU**，兼容 Magisk / APatch）
-- 内核支持 eBPF（`CONFIG_BPF`, `CONFIG_BPF_SYSCALL`, `/sys/fs/bpf` 已挂载）
+构建产物输出至 `dist/Kite-v0.4.0.apk`（首次构建自动在 `private/` 生成 `CN=Kite` 签名证书）。
 
 ## 引用与致谢
 
-本项目基于以下开源项目构建，感谢原作者们的贡献：
+本项目基于以下开源项目的架构与上游工作定制改造，感谢原作者们的贡献：
 
-- **[Wcoom/honk](https://github.com/Wcoom/honk)** — 核心 eBPF 透明代理内核及 Clash API 支持
-- **[Wcoom/honk-rules-dat](https://github.com/Wcoom/honk-rules-dat)** — 内置与自动更新使用的 `geosite.dat` / `geoip.dat` 规则数据
-- **[daeuniverse/dae](https://github.com/daeuniverse/dae)** — eBPF 透明代理架构与 `.dae` 配置语法上游
+- **[Wcoom/honk](https://github.com/Wcoom/honk)** / **[Glassyiris/honk](https://github.com/Glassyiris/honk)** — 上游 Rust eBPF 透明代理核心基线
+- **[daeuniverse/dae](https://github.com/daeuniverse/dae)** — eBPF 透明代理架构与 `.dae` 配置语法设计
+- **[MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat)** / **[TG-Twilight/AWAvenue-Ads-Rule](https://github.com/TG-Twilight/AWAvenue-Ads-Rule)** / **[blackmatrix7/ios_rule_script](https://github.com/blackmatrix7/ios_rule_script)** — [`kite-rules-dat`](https://github.com/xuanmojinxue/kite-rules-dat) 规则上游
 - **[tiann/KernelSU](https://github.com/tiann/KernelSU)** / **[topjohnwu/Magisk](https://github.com/topjohnwu/Magisk)** — Root 模块化开机守护框架

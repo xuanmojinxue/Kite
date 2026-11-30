@@ -1,10 +1,18 @@
-package io.github.ghostplane;
+package io.github.kite;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.net.ConnectivityManager;
+import android.net.Network;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -73,6 +81,9 @@ public class MainActivity extends Activity {
     private volatile int persistTick = 0;
 
     private final Runnable pollTask = this::pollTick;
+    private BroadcastReceiver screenReceiver;
+    private ConnectivityManager.NetworkCallback netCallback;
+    private volatile long lastNetCallbackMs = 0;
 
     private void pollTick() {
         refreshStateAsync(false, false);
@@ -102,6 +113,7 @@ public class MainActivity extends Activity {
             });
         });
         runStartupEnvCheckAndRefresh();
+        registerMobileWatchers();
     }
 
     @Override
@@ -121,8 +133,77 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        unregisterMobileWatchers();
         saveNodeTotals();
         ClashApiClient.stopTrafficStream();
+    }
+
+    private static final class ScreenStateReceiver extends BroadcastReceiver {
+        private final ExecutorService pool;
+
+        ScreenStateReceiver(ExecutorService pool) {
+            this.pool = pool;
+        }
+
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null || intent.getAction() == null) return;
+            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
+                pool.execute(() -> ClashApiClient.setPowerMode(true));
+            } else if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())) {
+                pool.execute(() -> ClashApiClient.setPowerMode(false));
+            }
+        }
+    }
+
+    private static final class MobileNetCallback extends ConnectivityManager.NetworkCallback {
+        private final MainActivity host;
+
+        MobileNetCallback(MainActivity host) {
+            this.host = host;
+        }
+
+        @Override
+        public void onAvailable(Network network) {
+            long now = System.currentTimeMillis();
+            if (now - host.lastNetCallbackMs > 2500 && host.isRunning) {
+                host.lastNetCallbackMs = now;
+                host.ioPool.execute(ClashApiClient::notifyNetChange);
+            }
+        }
+    }
+
+    private void registerMobileWatchers() {
+        try {
+            screenReceiver = new ScreenStateReceiver(ioPool);
+            IntentFilter filter = new IntentFilter();
+            filter.addAction(Intent.ACTION_SCREEN_OFF);
+            filter.addAction(Intent.ACTION_SCREEN_ON);
+            registerReceiver(screenReceiver, filter);
+        } catch (Exception ignored) {
+        }
+
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            if (cm != null) {
+                lastNetCallbackMs = System.currentTimeMillis();
+                netCallback = new MobileNetCallback(this);
+                cm.registerDefaultNetworkCallback(netCallback);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void unregisterMobileWatchers() {
+        try {
+            if (screenReceiver != null) unregisterReceiver(screenReceiver);
+        } catch (Exception ignored) {
+        }
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            if (cm != null && netCallback != null) cm.unregisterNetworkCallback(netCallback);
+        } catch (Exception ignored) {
+        }
     }
 
     private void runStartupEnvCheckAndRefresh() {
@@ -409,7 +490,7 @@ public class MainActivity extends Activity {
             StringBuilder msg = new StringBuilder("\n");
             msg.append("• 环境检测: ").append(lastEnv.detail.isEmpty() ? "检测中..." : lastEnv.detail).append("\n");
             if (!lastEnv.rootGranted) {
-                msg.append("• 请先在 KernelSU / Magisk 中授权 GhostPlane Root 权限，然后点此卡片重新检测。");
+                msg.append("• 请先在 KernelSU / Magisk 中授权 Kite Root 权限，然后点此卡片重新检测。");
             } else if (!lastEnv.deployed) {
                 msg.append("• 点此卡片一键释放内置 KiteCore 核心、规则库与开机守护模块（无需任何外部文件）。");
             } else {
@@ -723,13 +804,34 @@ public class MainActivity extends Activity {
                 EditText domInput = makeRoundedInput("输入域名，如 openai.com 或 bilibili.com", "", false);
                 body.addView(domInput);
 
+                LinearLayout diagRow = new LinearLayout(this);
+                diagRow.setOrientation(LinearLayout.HORIZONTAL);
+                diagRow.setGravity(Gravity.END);
+                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                dlp.topMargin = dp(6);
+                diagRow.setLayoutParams(dlp);
+                TextView diagBtn = makeDialogBtn("诊断此域名命中规则", false, v -> {
+                    String d = domInput.getText().toString().trim();
+                    if (d.isEmpty()) {
+                        toast("请先输入要诊断的域名");
+                        return;
+                    }
+                    ioPool.execute(() -> {
+                        String res = ClashApiClient.testRoute(d);
+                        mainHandler.post(() -> showTextDialog("分流诊断 · " + d, res));
+                    });
+                });
+                diagRow.addView(diagBtn);
+                body.addView(diagRow);
+
                 LinearLayout actions = makeActionRow(
                         makeDialogBtn("取消", false, v -> holder[0].dismiss()),
                         makeDialogBtn("直连", false, v -> applyCustomRule(holder[0], domInput.getText().toString(), "direct")),
                         makeDialogBtn("拦截", false, v -> applyCustomRule(holder[0], domInput.getText().toString(), "block")),
                         makeDialogBtn("走代理", true, v -> applyCustomRule(holder[0], domInput.getText().toString(), "总模式"))
                 );
-                holder[0] = showModernDialog("自定义域名分流", "优先级高于内置规则；拦截等同去广告阻断", body, actions);
+                holder[0] = showModernDialog("自定义域名分流", "优先级高于内置规则；支持一键诊断分流命中", body, actions);
             });
         });
     }
@@ -744,9 +846,9 @@ public class MainActivity extends Activity {
         ioPool.execute(() -> {
             try {
                 KiteCoreClient.addCustomRule(domain, target);
-                mainHandler.post(() -> toast("规则已生效"));
+                mainHandler.post(() -> toast("规则已热重载生效"));
             } catch (Exception e) {
-                mainHandler.post(() -> toast("添加失败(需授 Root): " + e.getMessage()));
+                mainHandler.post(() -> showTextDialog("规则热重载未通过", e.getMessage()));
             }
         });
     }
@@ -777,9 +879,13 @@ public class MainActivity extends Activity {
                             checked -> state[0] = checked));
                     body.addView(makeSwitchRow("WebRTC 防真实 IP 泄露", "拦截 STUN/ICE 探测，建议始终开启", state[1],
                             checked -> state[1] = checked));
-                    body.addView(makeOptionRow("自定义域名分流", "指定域名强制直连、走代理或拦截", v -> {
+                    body.addView(makeOptionRow("自定义域名分流", "指定域名强制直连、走代理、拦截或测分流", v -> {
                         holder[0].dismiss();
                         showCustomRulesDialog();
+                    }));
+                    body.addView(makeOptionRow("应用分流与防火墙", "按已安装应用设置强制代理、直连或禁止联网", v -> {
+                        holder[0].dismiss();
+                        showAppRulesDialog();
                     }));
 
                     LinearLayout actions = makeActionRow(
@@ -931,7 +1037,7 @@ public class MainActivity extends Activity {
             holder[0].dismiss();
             showSubscriptionDialog(clip.startsWith("http") ? clip : "");
         }));
-        body.addView(makeOptionRow("导入单条节点", "支持 vless://、hysteria2:// 等链接", v -> {
+        body.addView(makeOptionRow("导入单条节点", "支持 vless://、hysteria2://、trojan:// 链接", v -> {
             holder[0].dismiss();
             showSingleNodeDialog("");
         }));
@@ -957,8 +1063,7 @@ public class MainActivity extends Activity {
         if (s == null) return false;
         String low = s.toLowerCase(Locale.US);
         return low.startsWith("vless://") || low.startsWith("hysteria2://") || low.startsWith("hy2://")
-                || low.startsWith("trojan://") || low.startsWith("ss://") || low.startsWith("vmess://")
-                || low.startsWith("tuic://");
+                || low.startsWith("trojan://");
     }
 
     private void showSubscriptionDialog(String prefill) {
@@ -1086,7 +1191,7 @@ public class MainActivity extends Activity {
                             mainHandler.post(() -> toast("节点已导入"));
                             refreshStateAsync(true, true);
                         } catch (Exception e) {
-                            mainHandler.post(() -> toast("导入失败: " + e.getMessage()));
+                            mainHandler.post(() -> showTextDialog("导入或重载未通过", e.getMessage()));
                         }
                     });
                 })
@@ -1132,10 +1237,7 @@ public class MainActivity extends Activity {
                     });
                     return true;
                 case 3:
-                    ioPool.execute(() -> {
-                        String conns = ClashApiClient.fetchConnectionsText();
-                        mainHandler.post(() -> showTextDialog("实时连接观测", conns));
-                    });
+                    showConnectionsDialog("all");
                     return true;
                 case 4:
                     ioPool.execute(() -> {
@@ -1156,18 +1258,39 @@ public class MainActivity extends Activity {
     private void showShareSettingsDialog() {
         ioPool.execute(() -> {
             KiteCoreClient.ShareSettings cur = KiteCoreClient.getShareSettings();
+            String footer = ClashApiClient.fetchKiteFooterLine();
             mainHandler.post(() -> {
                 String addr = (cur.wifiIp.isEmpty() ? "未连 WiFi" : cur.wifiIp) + ":" + cur.lanPort;
                 final boolean[] state = {cur.hotspotEnabled, cur.lanProxyEnabled};
+                final AlertDialog[] holder = new AlertDialog[1];
 
                 LinearLayout body = new LinearLayout(this);
                 body.setOrientation(LinearLayout.VERTICAL);
                 body.addView(makeSwitchRow("热点透明代理", "连我手机热点的设备自动走代理", state[0],
                         c -> state[0] = c));
-                body.addView(makeSwitchRow("局域网代理", "地址: " + addr + "（HTTP / SOCKS5）", state[1],
+                body.addView(makeSwitchRow("局域网 HTTP 代理", "地址: " + addr, state[1],
                         c -> state[1] = c));
 
-                final AlertDialog[] holder = new AlertDialog[1];
+                body.addView(makeOptionRow("刷新 DNS 缓存", "清空本地直连与代理解析缓存", v -> {
+                    ioPool.execute(() -> {
+                        boolean ok = ClashApiClient.flushDnsCache();
+                        mainHandler.post(() -> toast(ok ? "DNS 缓存已刷新" : "刷新失败(请确认内核运行中)"));
+                    });
+                }));
+                body.addView(makeOptionRow("清理全部旧连接", "主动断开当前残留连接并释放缓冲", v -> {
+                    ioPool.execute(() -> {
+                        ClashApiClient.closeAllConnections();
+                        mainHandler.post(() -> toast("已清理全部连接"));
+                    });
+                }));
+
+                TextView tvFoot = new TextView(this);
+                tvFoot.setText(footer);
+                tvFoot.setTextColor(0xFF94A3B8);
+                tvFoot.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                tvFoot.setPadding(dp(4), dp(8), dp(4), dp(2));
+                body.addView(tvFoot);
+
                 LinearLayout actions = makeActionRow(
                         makeDialogBtn("取消", false, v -> holder[0].dismiss()),
                         makeDialogBtn("保存并生效", true, v -> {
@@ -1184,9 +1307,178 @@ public class MainActivity extends Activity {
                             });
                         })
                 );
-                holder[0] = showModernDialog("代理共享设置", "可同时开启热点与同 WiFi 局域网代理", body, actions);
+                holder[0] = showModernDialog("设置与维护", "局域网共享及内核快速维护", body, actions);
             });
         });
+    }
+
+    private void showConnectionsDialog(String filter) {
+        ioPool.execute(() -> {
+            List<ClashApiClient.ConnItem> all = ClashApiClient.fetchConnections();
+            mainHandler.post(() -> {
+                final AlertDialog[] holder = new AlertDialog[1];
+                LinearLayout body = new LinearLayout(this);
+                body.setOrientation(LinearLayout.VERTICAL);
+
+                LinearLayout chips = new LinearLayout(this);
+                chips.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                clp.bottomMargin = dp(10);
+                chips.setLayoutParams(clp);
+
+                String[][] tabs = {{"all", "全部"}, {"proxy", "代理"}, {"direct", "直连"}, {"block", "拦截"}};
+                for (String[] t : tabs) {
+                    boolean active = t[0].equals(filter);
+                    TextView chip = makeDialogBtn(t[1], active, v -> {
+                        holder[0].dismiss();
+                        showConnectionsDialog(t[0]);
+                    });
+                    chip.setPadding(dp(10), dp(5), dp(10), dp(5));
+                    LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    ip.rightMargin = dp(4);
+                    chip.setLayoutParams(ip);
+                    chip.setGravity(Gravity.CENTER);
+                    chips.addView(chip);
+                }
+                body.addView(chips);
+
+                ScrollView sv = new ScrollView(this);
+                sv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(300)));
+                LinearLayout list = new LinearLayout(this);
+                list.setOrientation(LinearLayout.VERTICAL);
+
+                int shown = 0;
+                for (ClashApiClient.ConnItem c : all) {
+                    if (!"all".equals(filter) && !filter.equals(c.category)) continue;
+                    if (++shown > 50) break;
+                    String title = (c.process.isEmpty() ? "" : ("[" + c.process + "] ")) + c.host;
+                    String sub = c.rule + "  →  " + c.proxy + "  (点击掐断)";
+                    list.addView(makeOptionRow(title, sub, v -> {
+                        ioPool.execute(() -> {
+                            boolean ok = ClashApiClient.closeConnection(c.id);
+                            mainHandler.post(() -> {
+                                toast(ok ? "已掐断该连接" : "连接已结束");
+                                holder[0].dismiss();
+                                showConnectionsDialog(filter);
+                            });
+                        });
+                    }));
+                }
+                if (shown == 0) {
+                    TextView empty = new TextView(this);
+                    empty.setText("当前分类下没有活跃连接");
+                    empty.setTextColor(0xFF94A3B8);
+                    empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                    empty.setGravity(Gravity.CENTER);
+                    empty.setPadding(dp(12), dp(36), dp(12), dp(36));
+                    list.addView(empty);
+                }
+                sv.addView(list);
+                body.addView(sv);
+
+                LinearLayout actions = makeActionRow(
+                        makeDialogBtn("刷新", false, v -> {
+                            holder[0].dismiss();
+                            showConnectionsDialog(filter);
+                        }),
+                        makeDialogBtn("关闭", true, v -> holder[0].dismiss())
+                );
+                holder[0] = showModernDialog("实时连接观测", "支持分类筛选，点击任意连接可直接掐断", body, actions);
+            });
+        });
+    }
+
+    private static final class AppEntry {
+        String label;
+        String pkg;
+        String rule;
+    }
+
+    private void showAppRulesDialog() {
+        toast("正在读取已安装应用...");
+        ioPool.execute(() -> {
+            java.util.Map<String, String> rules = KiteCoreClient.listAppRules();
+            PackageManager pm = getPackageManager();
+            List<ApplicationInfo> apps = pm.getInstalledApplications(0);
+            List<AppEntry> items = new ArrayList<>();
+            String selfPkg = getPackageName();
+            for (ApplicationInfo ai : apps) {
+                if (selfPkg.equals(ai.packageName)) continue;
+                boolean isUserApp = (ai.flags & ApplicationInfo.FLAG_SYSTEM) == 0
+                        || (ai.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0;
+                String r = rules.get(ai.packageName);
+                if (!isUserApp && r == null) continue;
+                AppEntry e = new AppEntry();
+                e.pkg = ai.packageName;
+                CharSequence cs = pm.getApplicationLabel(ai);
+                e.label = cs != null ? cs.toString() : ai.packageName;
+                e.rule = r != null ? r : "";
+                items.add(e);
+            }
+            items.sort((a, b) -> {
+                boolean ar = !a.rule.isEmpty();
+                boolean br = !b.rule.isEmpty();
+                if (ar != br) return ar ? -1 : 1;
+                return a.label.compareToIgnoreCase(b.label);
+            });
+            mainHandler.post(() -> {
+                final AlertDialog[] holder = new AlertDialog[1];
+                LinearLayout body = new LinearLayout(this);
+                body.setOrientation(LinearLayout.VERTICAL);
+
+                ScrollView sv = new ScrollView(this);
+                sv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(340)));
+                LinearLayout list = new LinearLayout(this);
+                list.setOrientation(LinearLayout.VERTICAL);
+
+                for (AppEntry e : items) {
+                    String badge = e.rule.isEmpty() ? "跟随全局"
+                            : ("direct".equals(e.rule) ? "[强制直连]"
+                            : ("block".equals(e.rule) ? "[禁止联网]" : "[强制代理]"));
+                    list.addView(makeOptionRow(e.label + "  " + badge, e.pkg, v -> {
+                        holder[0].dismiss();
+                        showSingleAppRulePicker(e.label, e.pkg);
+                    }));
+                }
+                sv.addView(list);
+                body.addView(sv);
+
+                LinearLayout actions = makeActionRow(makeDialogBtn("关闭", true, v -> holder[0].dismiss()));
+                holder[0] = showModernDialog("应用分流与防火墙", "eBPF 内核级按包名匹配，已配置应用置顶显示", body, actions);
+            });
+        });
+    }
+
+    private void showSingleAppRulePicker(String appLabel, String pkg) {
+        final AlertDialog[] holder = new AlertDialog[1];
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        String[][] opts = {
+                {"default", "跟随全局规则", "移除该应用的单独指定"},
+                {"总模式", "强制走代理", "该应用所有流量走当前代理模式"},
+                {"direct", "强制直连", "绕过代理直接联网（防银行/国内应用风控）"},
+                {"block", "禁止联网（防火墙）", "在 eBPF 内核层直接阻断该应用一切联网"}
+        };
+        for (String[] o : opts) {
+            body.addView(makeOptionRow(o[1], o[2], v -> {
+                holder[0].dismiss();
+                toast("正在更新 " + appLabel + " 规则...");
+                ioPool.execute(() -> {
+                    try {
+                        KiteCoreClient.setAppRule(pkg, o[0]);
+                        mainHandler.post(() -> {
+                            toast(appLabel + " 规则已热重载生效");
+                            showAppRulesDialog();
+                        });
+                    } catch (Exception e) {
+                        mainHandler.post(() -> showTextDialog("应用规则重载未通过", e.getMessage()));
+                    }
+                });
+            }));
+        }
+        LinearLayout actions = makeActionRow(makeDialogBtn("取消", false, v -> holder[0].dismiss()));
+        holder[0] = showModernDialog(appLabel, pkg, body, actions);
     }
 
     private void showTextDialog(String title, String text) {
