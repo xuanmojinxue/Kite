@@ -26,11 +26,11 @@ public class GhostTileService extends TileService {
         }
         ioPool.execute(() -> {
             try {
-                HonkServiceClient.Status st = HonkServiceClient.getStatus(false);
+                KiteCoreClient.Status st = KiteCoreClient.getStatus(false);
                 if (st.running) {
-                    HonkServiceClient.stop();
+                    KiteCoreClient.stop();
                 } else {
-                    HonkServiceClient.start();
+                    KiteCoreClient.start();
                 }
             } catch (Exception ignored) {
             }
@@ -40,7 +40,7 @@ public class GhostTileService extends TileService {
 
     private void updateTileAsync() {
         ioPool.execute(() -> {
-            HonkServiceClient.Status st = HonkServiceClient.getStatus(false);
+            KiteCoreClient.Status st = KiteCoreClient.getStatus(false);
             String node = "";
             if (st.running) {
                 try {

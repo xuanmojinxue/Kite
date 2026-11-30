@@ -1,4 +1,4 @@
-package io.github.honkssr;
+package io.github.ghostplane;
 
 import java.io.IOException;
 import java.io.InputStream;

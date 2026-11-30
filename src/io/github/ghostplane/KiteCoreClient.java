@@ -13,7 +13,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
-public final class HonkServiceClient {
+public final class KiteCoreClient {
     public static final String BASE_DIR = "/data/adb/kite-core";
     public static final String BIN_PATH = BASE_DIR + "/bin/kite-core";
     public static final String DATA_DIR = BASE_DIR + "/data";
@@ -23,7 +23,7 @@ public final class HonkServiceClient {
     public static final String STOP_FLAG_PATH = BASE_DIR + "/stop-request";
     public static final String ASSET_VER_PATH = BASE_DIR + "/.asset_ver";
     public static final String MODULE_DIR = "/data/adb/modules/kite_core";
-    public static final int ASSET_VERSION = 5;
+    public static final int ASSET_VERSION = 6;
 
     public static final class Status {
         public boolean running;
@@ -170,6 +170,7 @@ public final class HonkServiceClient {
             "if [ ! -s " + DATA_DIR + "/geosite.dat ]; then cp -f " + sDir + "/geosite.dat " + DATA_DIR + "/geosite.dat; chmod 644 " + DATA_DIR + "/geosite.dat; fi\n" +
             "if [ ! -s " + DATA_DIR + "/geoip.dat ]; then cp -f " + sDir + "/geoip.dat " + DATA_DIR + "/geoip.dat; chmod 644 " + DATA_DIR + "/geoip.dat; fi\n" +
             "if [ ! -s " + CONFIG_PATH + " ]; then cp -f " + sDir + "/config.dae.template " + CONFIG_PATH + "; chmod 600 " + CONFIG_PATH + "; fi\n" +
+            "sed -i 's|Wcoom/honk-rules-dat|xuanmojinxue/kite-rules-dat|g' " + CONFIG_PATH + "\n" +
             "cp -f " + sDir + "/module_module.prop " + MODULE_DIR + "/module.prop\n" +
             "cp -f " + sDir + "/module_service.sh " + MODULE_DIR + "/service.sh\n" +
             "cp -f " + sDir + "/module_supervise.sh " + MODULE_DIR + "/supervise.sh\n" +
@@ -385,7 +386,7 @@ public final class HonkServiceClient {
         if (lanProxy) {
             sb.append("touch ").append(BASE_DIR).append("/lanproxy.enabled\n");
             sb.append("if ! pgrep -f '[L]anProxyServer' >/dev/null 2>&1; then\n");
-            sb.append("  CLASSPATH=").append(BASE_DIR).append("/lanproxy.dex setsid /system/bin/app_process64 /system/bin io.github.honkssr.LanProxyServer 7890 >/dev/null 2>&1 </dev/null &\n");
+            sb.append("  CLASSPATH=").append(BASE_DIR).append("/lanproxy.dex setsid /system/bin/app_process64 /system/bin io.github.ghostplane.LanProxyServer 7890 >/dev/null 2>&1 </dev/null &\n");
             sb.append("fi\n");
         } else {
             sb.append("rm -f ").append(BASE_DIR).append("/lanproxy.enabled\n");

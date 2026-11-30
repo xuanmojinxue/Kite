@@ -115,8 +115,8 @@ experimental {
 
 assets {
   geodata {
-    geosite: 'https://raw.githubusercontent.com/Wcoom/honk-rules-dat/release/geosite.dat'
-    geoip: 'https://raw.githubusercontent.com/Wcoom/honk-rules-dat/release/geoip.dat'
+    geosite: 'https://raw.githubusercontent.com/xuanmojinxue/kite-rules-dat/release/geosite.dat'
+    geoip: 'https://raw.githubusercontent.com/xuanmojinxue/kite-rules-dat/release/geoip.dat'
     route: 总模式
     auto_update: true
     cron: '20 4,16 * * *'

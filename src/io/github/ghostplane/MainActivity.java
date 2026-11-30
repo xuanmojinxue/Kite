@@ -63,7 +63,7 @@ public class MainActivity extends Activity {
     private volatile String currentSubMasked = "";
     private volatile String currentExitIp = "";
     private volatile String lastIpCheckedNode = "";
-    private volatile HonkServiceClient.EnvCheck lastEnv = new HonkServiceClient.EnvCheck();
+    private volatile KiteCoreClient.EnvCheck lastEnv = new KiteCoreClient.EnvCheck();
     private volatile ClashApiClient.Snapshot currentSnapshot = new ClashApiClient.Snapshot();
 
     private volatile long liveUp = 0;
@@ -127,11 +127,11 @@ public class MainActivity extends Activity {
 
     private void runStartupEnvCheckAndRefresh() {
         ioPool.execute(() -> {
-            lastEnv = HonkServiceClient.checkEnvironment();
+            lastEnv = KiteCoreClient.checkEnvironment();
             if (lastEnv.rootGranted && lastEnv.needsSync) {
                 try {
-                    HonkServiceClient.deployFromAssets(this);
-                    lastEnv = HonkServiceClient.checkEnvironment();
+                    KiteCoreClient.deployFromAssets(this);
+                    lastEnv = KiteCoreClient.checkEnvironment();
                     mainHandler.post(() -> toast("已自动同步新版内置组件"));
                 } catch (Exception ignored) {
                 }
@@ -336,7 +336,7 @@ public class MainActivity extends Activity {
 
     private void refreshStateAsync(boolean rebuildList, boolean tryRoot) {
         ioPool.execute(() -> {
-            HonkServiceClient.Status st = HonkServiceClient.getStatus(tryRoot);
+            KiteCoreClient.Status st = KiteCoreClient.getStatus(tryRoot);
             isRunning = st.running;
             if (!st.subUrlMasked.isEmpty()) currentSubMasked = st.subUrlMasked;
 
@@ -386,7 +386,7 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void renderNodeList(HonkServiceClient.Status st, ClashApiClient.Snapshot snap) {
+    private void renderNodeList(KiteCoreClient.Status st, ClashApiClient.Snapshot snap) {
         listContainer.removeAllViews();
         if (!st.running) {
             LinearLayout card = new LinearLayout(this);
@@ -463,8 +463,8 @@ public class MainActivity extends Activity {
         toast("正在解压部署内核与规则库，请稍候...");
         ioPool.execute(() -> {
             try {
-                HonkServiceClient.deployFromAssets(this);
-                lastEnv = HonkServiceClient.checkEnvironment();
+                KiteCoreClient.deployFromAssets(this);
+                lastEnv = KiteCoreClient.checkEnvironment();
                 mainHandler.post(() -> toast("部署完成！请点击右上角 + 添加订阅"));
             } catch (Exception e) {
                 mainHandler.post(() -> toast("部署失败: " + e.getMessage()));
@@ -627,7 +627,7 @@ public class MainActivity extends Activity {
             toast("正在提取节点链接...");
             ioPool.execute(() -> {
                 try {
-                    String uri = HonkServiceClient.getNodeShareUri(nodeName);
+                    String uri = KiteCoreClient.getNodeShareUri(nodeName);
                     mainHandler.post(() -> {
                         if (uri.isEmpty()) {
                             toast("未找到该节点的原始链接");
@@ -651,7 +651,7 @@ public class MainActivity extends Activity {
             toast("正在移除 " + nodeName + " ...");
             ioPool.execute(() -> {
                 try {
-                    HonkServiceClient.deleteNode(nodeName);
+                    KiteCoreClient.deleteNode(nodeName);
                     mainHandler.post(() -> toast("已移除 " + nodeName));
                     refreshStateAsync(true, true);
                 } catch (Exception e) {
@@ -666,13 +666,13 @@ public class MainActivity extends Activity {
 
     private void showCustomRulesDialog() {
         ioPool.execute(() -> {
-            List<HonkServiceClient.CustomRule> rules = HonkServiceClient.listCustomRules();
+            List<KiteCoreClient.CustomRule> rules = KiteCoreClient.listCustomRules();
             mainHandler.post(() -> {
                 LinearLayout body = new LinearLayout(this);
                 body.setOrientation(LinearLayout.VERTICAL);
                 final AlertDialog[] holder = new AlertDialog[1];
 
-                for (HonkServiceClient.CustomRule r : rules) {
+                for (KiteCoreClient.CustomRule r : rules) {
                     LinearLayout row = new LinearLayout(this);
                     row.setOrientation(LinearLayout.HORIZONTAL);
                     row.setGravity(Gravity.CENTER_VERTICAL);
@@ -699,7 +699,7 @@ public class MainActivity extends Activity {
                         toast("正在删除规则...");
                         ioPool.execute(() -> {
                             try {
-                                HonkServiceClient.deleteCustomRule(r.domain);
+                                KiteCoreClient.deleteCustomRule(r.domain);
                                 mainHandler.post(() -> toast("已删除 " + r.domain));
                             } catch (Exception e) {
                                 mainHandler.post(() -> toast("删除失败: " + e.getMessage()));
@@ -734,7 +734,7 @@ public class MainActivity extends Activity {
         toast("正在应用域名规则...");
         ioPool.execute(() -> {
             try {
-                HonkServiceClient.addCustomRule(domain, target);
+                KiteCoreClient.addCustomRule(domain, target);
                 mainHandler.post(() -> toast("规则已生效"));
             } catch (Exception e) {
                 mainHandler.post(() -> toast("添加失败(需授 Root): " + e.getMessage()));
@@ -812,8 +812,8 @@ public class MainActivity extends Activity {
         statusTitleView.setText(isRunning ? "正在停止..." : "正在启动 eBPF...");
         ioPool.execute(() -> {
             try {
-                if (isRunning) HonkServiceClient.stop();
-                else HonkServiceClient.start();
+                if (isRunning) KiteCoreClient.stop();
+                else KiteCoreClient.start();
             } catch (Exception e) {
                 mainHandler.post(() -> toast("操作失败: " + e.getMessage()));
             } finally {
@@ -901,8 +901,8 @@ public class MainActivity extends Activity {
         }
     }
 
-    private HonkServiceClient.Status buildTempRunningStatus() {
-        HonkServiceClient.Status s = new HonkServiceClient.Status();
+    private KiteCoreClient.Status buildTempRunningStatus() {
+        KiteCoreClient.Status s = new KiteCoreClient.Status();
         s.running = isRunning;
         s.binaryReady = true;
         s.subUrlMasked = currentSubMasked;
@@ -954,14 +954,14 @@ public class MainActivity extends Activity {
 
     private void showSubscriptionDialog(String prefill) {
         ioPool.execute(() -> {
-            List<HonkServiceClient.SubItem> subs = HonkServiceClient.listSubscriptions();
+            List<KiteCoreClient.SubItem> subs = KiteCoreClient.listSubscriptions();
             mainHandler.post(() -> {
                 LinearLayout body = new LinearLayout(this);
                 body.setOrientation(LinearLayout.VERTICAL);
 
                 final AlertDialog[] holder = new AlertDialog[1];
                 if (!subs.isEmpty()) {
-                    for (HonkServiceClient.SubItem item : subs) {
+                    for (KiteCoreClient.SubItem item : subs) {
                         LinearLayout row = new LinearLayout(this);
                         row.setOrientation(LinearLayout.HORIZONTAL);
                         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -999,8 +999,8 @@ public class MainActivity extends Activity {
                             toast("正在删除订阅 " + item.name + " ...");
                             ioPool.execute(() -> {
                                 try {
-                                    HonkServiceClient.deleteSubscription(item.name);
-                                    HonkServiceClient.refreshSubscription();
+                                    KiteCoreClient.deleteSubscription(item.name);
+                                    KiteCoreClient.refreshSubscription();
                                     mainHandler.post(() -> toast("已删除 " + item.name));
                                     refreshStateAsync(true, true);
                                 } catch (Exception e) {
@@ -1038,9 +1038,9 @@ public class MainActivity extends Activity {
                             holder[0].dismiss();
                             ioPool.execute(() -> {
                                 try {
-                                    if (!lastEnv.deployed) HonkServiceClient.deployFromAssets(this);
-                                    HonkServiceClient.addSubscription(n, u);
-                                    HonkServiceClient.refreshSubscription();
+                                    if (!lastEnv.deployed) KiteCoreClient.deployFromAssets(this);
+                                    KiteCoreClient.addSubscription(n, u);
+                                    KiteCoreClient.refreshSubscription();
                                     mainHandler.post(() -> toast("订阅已添加，正在加载节点..."));
                                     refreshStateAsync(true, true);
                                 } catch (Exception e) {
@@ -1072,8 +1072,8 @@ public class MainActivity extends Activity {
                     holder[0].dismiss();
                     ioPool.execute(() -> {
                         try {
-                            if (!lastEnv.deployed) HonkServiceClient.deployFromAssets(this);
-                            HonkServiceClient.addSingleNodeUri(uri);
+                            if (!lastEnv.deployed) KiteCoreClient.deployFromAssets(this);
+                            KiteCoreClient.addSingleNodeUri(uri);
                             mainHandler.post(() -> toast("节点已导入"));
                             refreshStateAsync(true, true);
                         } catch (Exception e) {
@@ -1096,7 +1096,7 @@ public class MainActivity extends Activity {
                     toast("正在更新订阅...");
                     ioPool.execute(() -> {
                         try {
-                            HonkServiceClient.refreshSubscription();
+                            KiteCoreClient.refreshSubscription();
                             mainHandler.post(() -> toast("订阅已更新"));
                             refreshStateAsync(true, true);
                         } catch (Exception e) {
@@ -1106,7 +1106,7 @@ public class MainActivity extends Activity {
                     return true;
                 case 2:
                     ioPool.execute(() -> {
-                        String logs = HonkServiceClient.readLogs();
+                        String logs = KiteCoreClient.readLogs();
                         mainHandler.post(() -> showTextDialog("Kite 运行日志", logs));
                     });
                     return true;
@@ -1122,7 +1122,7 @@ public class MainActivity extends Activity {
 
     private void showShareSettingsDialog() {
         ioPool.execute(() -> {
-            HonkServiceClient.ShareSettings cur = HonkServiceClient.getShareSettings();
+            KiteCoreClient.ShareSettings cur = KiteCoreClient.getShareSettings();
             mainHandler.post(() -> {
                 String addr = (cur.wifiIp.isEmpty() ? "未连 WiFi" : cur.wifiIp) + ":" + cur.lanPort;
                 final boolean[] state = {cur.hotspotEnabled, cur.lanProxyEnabled};
@@ -1142,7 +1142,7 @@ public class MainActivity extends Activity {
                             toast("正在应用设置...");
                             ioPool.execute(() -> {
                                 try {
-                                    HonkServiceClient.setShareSettings(state[0], state[1]);
+                                    KiteCoreClient.setShareSettings(state[0], state[1]);
                                     mainHandler.post(() -> toast("设置已生效"));
                                     refreshStateAsync(true, true);
                                 } catch (Exception e) {
@@ -1184,7 +1184,7 @@ public class MainActivity extends Activity {
                         String b64 = android.util.Base64.encodeToString(
                                 text.getBytes(StandardCharsets.UTF_8),
                                 android.util.Base64.NO_WRAP);
-                        HonkServiceClient.runSu("echo '" + b64 + "' | base64 -d > /sdcard/Download/kite-log.txt\n");
+                        KiteCoreClient.runSu("echo '" + b64 + "' | base64 -d > /sdcard/Download/kite-log.txt\n");
                         mainHandler.post(() -> toast("已导出到 /sdcard/Download/kite-log.txt"));
                     } catch (Exception e) {
                         mainHandler.post(() -> toast("导出失败: " + e.getMessage()));

@@ -61,7 +61,7 @@ for p in lp_dex.rglob('*.dex'):
 run(binary(JAVA, 'javac'), '-encoding', 'UTF-8', '-source', '11', '-target', '11',
     '-d', lp_classes, ROOT / 'tools/LanProxyServer.java')
 run(binary(JAVA, 'java'), '-cp', TOOLS / 'lib/d8.jar', 'com.android.tools.r8.D8',
-    '--min-api', '26', '--output', lp_dex, lp_classes / 'io/github/honkssr/LanProxyServer.class')
+    '--min-api', '26', '--output', lp_dex, lp_classes / 'io/github/ghostplane/LanProxyServer.class')
 (ROOT / 'assets/lanproxy.dex').write_bytes((lp_dex / 'classes.dex').read_bytes())
 
 # 2. Compile & link Android resources + assets

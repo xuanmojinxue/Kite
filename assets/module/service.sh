@@ -10,5 +10,5 @@ fi
 rm -f /data/adb/kite-core/stop-request
 setsid /system/bin/sh "$MODDIR/supervise.sh" >/dev/null 2>&1 </dev/null &
 if [ -f /data/adb/kite-core/lanproxy.enabled ] && [ -f /data/adb/kite-core/lanproxy.dex ]; then
-  CLASSPATH=/data/adb/kite-core/lanproxy.dex setsid /system/bin/app_process64 /system/bin io.github.honkssr.LanProxyServer 7890 >/dev/null 2>&1 </dev/null &
+  CLASSPATH=/data/adb/kite-core/lanproxy.dex setsid /system/bin/app_process64 /system/bin io.github.ghostplane.LanProxyServer 7890 >/dev/null 2>&1 </dev/null &
 fi
