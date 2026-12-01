@@ -431,9 +431,9 @@ public class MainActivity extends Activity {
             currentSnapshot = snap;
             final ClashApiClient.Snapshot finalSnap = snap;
             ClashApiClient.setActiveTrafficNode(snap.currentNode);
-            if (st.running && snap.currentNode != null && !snap.currentNode.isEmpty()) {
+            if (st.running) {
                 long[] daemonTot = ClashApiClient.fetchKernelNodeTotal(snap.currentNode);
-                if (daemonTot != null) {
+                if (daemonTot != null && (daemonTot[0] + daemonTot[1]) >= (totalUp + totalDown)) {
                     ClashApiClient.seedNodeTraffic(snap.currentNode, daemonTot[0], daemonTot[1]);
                     totalUp = daemonTot[0];
                     totalDown = daemonTot[1];

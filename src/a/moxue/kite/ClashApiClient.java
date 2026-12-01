@@ -69,15 +69,25 @@ public final class ClashApiClient {
     }
 
     public static long[] fetchKernelNodeTotal(String nodeName) {
-        if (nodeName == null || nodeName.isEmpty()) return null;
         try {
             String body = request("GET", BASE + "/kite/status", null);
             JSONObject obj = new JSONObject(body);
-            JSONObject nt = obj.optJSONObject("node_traffic");
-            if (nt != null) {
-                JSONArray arr = nt.optJSONArray(nodeName);
-                if (arr != null && arr.length() >= 2) {
-                    return new long[]{arr.optLong(0, 0), arr.optLong(1, 0)};
+            long gUp = obj.optLong("up_total", 0);
+            long gDown = obj.optLong("down_total", 0);
+            if (gUp > 0 || gDown > 0) {
+                return new long[]{gUp, gDown};
+            }
+            if (nodeName != null && !nodeName.isEmpty()) {
+                JSONObject nt = obj.optJSONObject("node_traffic");
+                if (nt != null) {
+                    JSONArray arr = nt.optJSONArray(nodeName);
+                    if (arr != null && arr.length() >= 2) {
+                        long nUp = arr.optLong(0, 0);
+                        long nDown = arr.optLong(1, 0);
+                        if (nUp > 0 || nDown > 0) {
+                            return new long[]{nUp, nDown};
+                        }
+                    }
                 }
             }
         } catch (Exception ignored) {
