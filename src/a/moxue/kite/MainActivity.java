@@ -1887,7 +1887,8 @@ public class MainActivity extends Activity {
                                     + " · ↑" + fmtBytes(c.upload) + " ↓" + fmtBytes(c.download);
                             list.addView(makeOptionRow(title, sub, v -> {
                                 holder[0].dismiss();
-                                showPacketItemAction(appLabel, pkg, backShowSystem, c.host, dest, c.id);
+                                showPacketItemAction(appLabel, pkg, backShowSystem, c.host, dest, c.id,
+                                        "block".equals(c.category));
                             }));
                         }
                     }
@@ -1908,7 +1909,8 @@ public class MainActivity extends Activity {
                             String sub = ev.destination + " · " + ev.rule;
                             list.addView(makeOptionRow(title, sub, v -> {
                                 holder[0].dismiss();
-                                showPacketItemAction(appLabel, pkg, backShowSystem, ev.domain, ev.destination, null);
+                                showPacketItemAction(appLabel, pkg, backShowSystem, ev.domain, ev.destination, null,
+                                        ev.blocked);
                             }));
                         }
                     }
@@ -1969,7 +1971,7 @@ public class MainActivity extends Activity {
     }
 
     private void showPacketItemAction(String appLabel, String pkg, boolean backShowSystem,
-                                      String domainOrIp, String destination, String connId) {
+                                      String domainOrIp, String destination, String connId, boolean isBlocked) {
         final AlertDialog[] holder = new AlertDialog[1];
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
@@ -1984,27 +1986,28 @@ public class MainActivity extends Activity {
             showAppConnectionsDetail(appLabel, pkg, backShowSystem);
         }));
 
-        String[][] opts = {
-                {"direct", "设为强制直连", "让 " + domainOrIp + " 绕过代理直接联网"},
-                {"总模式", "设为强制代理", "让 " + domainOrIp + " 走代理通道"},
-                {"block", "拦截该域名", "阻止 " + domainOrIp + " 的后续请求"}
-        };
-        for (String[] o : opts) {
-            body.addView(makeOptionRow(o[1], o[2], v -> {
-                holder[0].dismiss();
-                toast("正在应用规则...");
-                ioPool.execute(() -> {
-                    try {
-                        KiteCoreClient.addCustomRule(domainOrIp, o[0]);
-                        mainHandler.post(() -> {
-                            toast(domainOrIp + " 已更新规则");
-                            showAppConnectionsDetail(appLabel, pkg, backShowSystem);
-                        });
-                    } catch (Exception e) {
-                        mainHandler.post(() -> showTextDialog("规则应用失败", e.getMessage()));
-                    }
-                });
-            }));
+        if (isBlocked) {
+            String[][] opts = {
+                    {"direct", "放行直连", "将该域名加入直连规则并放行"},
+                    {"总模式", "放行代理", "将该域名加入代理规则并放行"}
+            };
+            for (String[] o : opts) {
+                body.addView(makeOptionRow(o[1], o[2], v -> {
+                    holder[0].dismiss();
+                    toast("正在放行 " + domainOrIp + " ...");
+                    ioPool.execute(() -> {
+                        try {
+                            KiteCoreClient.addCustomRule(domainOrIp, o[0]);
+                            mainHandler.post(() -> {
+                                toast("已放行 " + domainOrIp);
+                                showAppConnectionsDetail(appLabel, pkg, backShowSystem);
+                            });
+                        } catch (Exception e) {
+                            mainHandler.post(() -> showTextDialog("放行失败", e.getMessage()));
+                        }
+                    });
+                }));
+            }
         }
 
         if (connId != null && !connId.isEmpty()) {
