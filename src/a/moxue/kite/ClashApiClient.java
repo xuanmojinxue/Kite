@@ -603,9 +603,17 @@ public final class ClashApiClient {
     }
 
     public static List<HotspotClientItem> fetchHotspotClients() {
+        return fetchClients("/kite/hotspot-clients");
+    }
+
+    public static List<HotspotClientItem> fetchLanClients() {
+        return fetchClients("/kite/lan-clients");
+    }
+
+    private static List<HotspotClientItem> fetchClients(String endpoint) {
         List<HotspotClientItem> list = new ArrayList<>();
         try {
-            String body = request("GET", BASE + "/kite/hotspot-clients", null, 2500);
+            String body = request("GET", BASE + endpoint, null, 2500);
             JSONArray arr = new JSONObject(body).optJSONArray("clients");
             if (arr == null) return list;
             for (int i = 0; i < arr.length(); i++) {

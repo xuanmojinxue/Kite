@@ -1459,20 +1459,36 @@ public class MainActivity extends Activity {
     }
 
     private void showHotspotDialog(KiteCoreClient.ShareSettings cur) {
+        showShareModeDialog(cur, true);
+    }
+
+    private void showLanProxyDialog(KiteCoreClient.ShareSettings cur) {
+        showShareModeDialog(cur, false);
+    }
+
+    private void showShareModeDialog(KiteCoreClient.ShareSettings cur, boolean isHotspot) {
+        String addr = (cur.wifiIp.isEmpty() ? "未连 WiFi" : cur.wifiIp) + ":" + cur.lanPort;
         ioPool.execute(() -> {
-            List<ClashApiClient.HotspotClientItem> clients = ClashApiClient.fetchHotspotClients();
+            List<ClashApiClient.HotspotClientItem> clients = isHotspot
+                    ? ClashApiClient.fetchHotspotClients()
+                    : ClashApiClient.fetchLanClients();
             Map<String, String> pins = loadExtMap("hotspot_pins");
             mainHandler.post(() -> {
-                final boolean[] enabled = {cur.hotspotEnabled};
+                final boolean[] enabled = {isHotspot ? cur.hotspotEnabled : cur.lanProxyEnabled};
                 final AlertDialog[] holder = new AlertDialog[1];
 
                 LinearLayout body = new LinearLayout(this);
                 body.setOrientation(LinearLayout.VERTICAL);
-                body.addView(makeSwitchRow("开启热点代理", "连入手机热点的设备自动接管，无需填代理", enabled[0],
+                body.addView(makeSwitchRow(
+                        isHotspot ? "开启热点代理" : "开启局域网代理",
+                        isHotspot
+                                ? "连入手机热点的设备自动接管，无需填代理"
+                                : "代理地址: " + addr + " · 同 Wi-Fi 设备填入此 HTTP 代理",
+                        enabled[0],
                         c -> enabled[0] = c));
 
                 TextView tvHead = new TextView(this);
-                tvHead.setText("连入热点的设备");
+                tvHead.setText(isHotspot ? "连入热点的设备" : "局域网设备");
                 tvHead.setTextColor(0xFF64748B);
                 tvHead.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
                 tvHead.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1485,7 +1501,9 @@ public class MainActivity extends Activity {
                 list.setOrientation(LinearLayout.VERTICAL);
                 if (clients.isEmpty()) {
                     TextView empty = new TextView(this);
-                    empty.setText("当前未检测到连入设备。\n打开手机热点并有设备连接后，点击设备可指定节点、直连或拦截。");
+                    empty.setText(isHotspot
+                            ? "当前未检测到连入设备。\n打开手机热点并有设备连接后，点击设备可指定节点、直连或拦截。"
+                            : "当前未检测到局域网设备。\n同 Wi-Fi 设备填入代理 " + addr + " 或与本机通信后，将显示于此。");
                     empty.setTextColor(0xFF94A3B8);
                     empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
                     empty.setPadding(dp(4), dp(8), dp(4), dp(8));
@@ -1499,7 +1517,7 @@ public class MainActivity extends Activity {
                         list.addView(makeOptionRow(c.ip + "  " + badge,
                                 "MAC: " + c.mac + " · 接口: " + c.iface, v -> {
                                     holder[0].dismiss();
-                                    showHotspotDevicePicker(cur, c.ip, c.mac);
+                                    showHotspotDevicePicker(cur, isHotspot, c.ip, c.mac);
                                 }));
                     }
                 }
@@ -1513,14 +1531,19 @@ public class MainActivity extends Activity {
                         }),
                         makeDialogBtn("保存开关", true, v -> {
                             holder[0].dismiss();
-                            toast("正在应用热点代理设置...");
+                            toast(isHotspot ? "正在应用热点代理设置..." : "正在应用局域网代理设置...");
                             ioPool.execute(() -> {
                                 try {
-                                    KiteCoreClient.setShareSettings(enabled[0], cur.lanProxyEnabled);
-                                    cur.hotspotEnabled = enabled[0];
+                                    boolean nextHotspot = isHotspot ? enabled[0] : cur.hotspotEnabled;
+                                    boolean nextLan = isHotspot ? cur.lanProxyEnabled : enabled[0];
+                                    KiteCoreClient.setShareSettings(nextHotspot, nextLan);
+                                    cur.hotspotEnabled = nextHotspot;
+                                    cur.lanProxyEnabled = nextLan;
                                     mainHandler.post(() -> {
-                                        toast(enabled[0] ? "热点代理已开启" : "热点代理已关闭");
-                                        showHotspotDialog(cur);
+                                        toast(isHotspot
+                                                ? (enabled[0] ? "热点代理已开启" : "热点代理已关闭")
+                                                : (enabled[0] ? "局域网代理已开启" : "局域网代理已关闭"));
+                                        showShareModeDialog(cur, isHotspot);
                                     });
                                     refreshStateAsync(true, true);
                                 } catch (Exception e) {
@@ -1529,12 +1552,15 @@ public class MainActivity extends Activity {
                             });
                         })
                 );
-                holder[0] = showModernDialog("热点代理", "开关控制与热点设备独立分流", body, actions);
+                holder[0] = showModernDialog(
+                        isHotspot ? "热点代理" : "局域网代理",
+                        isHotspot ? "开关控制与热点设备独立分流" : "开关控制与局域网设备分流",
+                        body, actions);
             });
         });
     }
 
-    private void showHotspotDevicePicker(KiteCoreClient.ShareSettings cur, String ip, String mac) {
+    private void showHotspotDevicePicker(KiteCoreClient.ShareSettings cur, boolean isHotspot, String ip, String mac) {
         final AlertDialog[] holder = new AlertDialog[1];
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
@@ -1542,7 +1568,7 @@ public class MainActivity extends Activity {
         String[][] opts = {
                 {"default", "跟随全局", "恢复随手机当前节点上网"},
                 {"direct", "强制直连", "该设备直接走本地网络，不消耗代理流量"},
-                {"block", "禁止联网（拦截）", "阻断该设备通过热点访问任何网络"}
+                {"block", "禁止联网（拦截）", "阻断该设备通过代理访问任何网络"}
         };
         for (String[] o : opts) {
             body.addView(makeOptionRow(o[1], o[2], v -> {
@@ -1555,7 +1581,7 @@ public class MainActivity extends Activity {
                     ClashApiClient.setHotspotPins(pins);
                     mainHandler.post(() -> {
                         toast(ip + " 已设为 " + o[1]);
-                        showHotspotDialog(cur);
+                        showShareModeDialog(cur, isHotspot);
                     });
                 });
             }));
@@ -1563,53 +1589,14 @@ public class MainActivity extends Activity {
 
         body.addView(makeOptionRow("指定专属节点", "为该设备单独指定一个地区/节点（如日本/美国）", v -> {
             holder[0].dismiss();
-            showNodePinPicker("热点设备 " + ip, ip, true);
+            showNodePinPicker((isHotspot ? "热点设备 " : "局域网设备 ") + ip, ip, true);
         }));
 
         LinearLayout actions = makeActionRow(makeDialogBtn("返回", false, v -> {
             holder[0].dismiss();
-            showHotspotDialog(cur);
+            showShareModeDialog(cur, isHotspot);
         }));
         holder[0] = showModernDialog("设备分流 · " + ip, "MAC: " + mac, body, actions);
-    }
-
-    private void showLanProxyDialog(KiteCoreClient.ShareSettings cur) {
-        String addr = (cur.wifiIp.isEmpty() ? "未连 WiFi" : cur.wifiIp) + ":" + cur.lanPort;
-        final boolean[] enabled = {cur.lanProxyEnabled};
-        final AlertDialog[] holder = new AlertDialog[1];
-
-        LinearLayout body = new LinearLayout(this);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.addView(makeSwitchRow("开启局域网代理", "供同一 Wi-Fi 下的电脑/平板手动填写 HTTP 代理", enabled[0],
-                c -> enabled[0] = c));
-
-        TextView tip = new TextView(this);
-        tip.setText("代理地址: " + addr + "\n说明: 同 Wi-Fi 设备流量不经过本机，需在目标设备网络设置中手动填入上述 IP 和端口。");
-        tip.setTextColor(0xFF64748B);
-        tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        tip.setPadding(dp(4), dp(10), dp(4), dp(8));
-        body.addView(tip);
-
-        LinearLayout actions = makeActionRow(
-                makeDialogBtn("返回", false, v -> {
-                    holder[0].dismiss();
-                    showShareSettingsDialog();
-                }),
-                makeDialogBtn("保存开关", true, v -> {
-                    holder[0].dismiss();
-                    toast("正在应用局域网代理...");
-                    ioPool.execute(() -> {
-                        try {
-                            KiteCoreClient.setShareSettings(cur.hotspotEnabled, enabled[0]);
-                            mainHandler.post(() -> toast(enabled[0] ? "局域网代理已开启" : "局域网代理已关闭"));
-                            refreshStateAsync(true, true);
-                        } catch (Exception e) {
-                            mainHandler.post(() -> toast("设置失败(需授 Root): " + e.getMessage()));
-                        }
-                    });
-                })
-        );
-        holder[0] = showModernDialog("局域网代理", "HTTP 共享代理开关与地址", body, actions);
     }
 
     private void showConnectionsDialog(String filter) {
