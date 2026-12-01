@@ -80,6 +80,11 @@ routing {
   dip(geoip:private, geoip:merged-lan-ip, 100.64.0.0/10, 224.0.0.0/4, 255.255.255.255/32) && !dport(53) -> direct(must)
   domain(geosite:merged-lan, geosite:surfing-direct) -> direct
 
+  # 禁 QUIC UDP/443（防 Play 商店 / Gemini 等 Cronet 应用卡死）+ Play 下载 CDN 直连 + Google 核心域名优先放行
+  l4proto(udp) && dport(443) -> block
+  domain(suffix:xn--ngstr-lra8j.com, suffix:gvt1.com) -> direct
+  domain(suffix:google.com, suffix:googleapis.com, suffix:googleusercontent.com, suffix:gstatic.com, suffix:ggpht.com) -> 总模式
+
   domain(geosite:merged-webrtc) -> WebRTC
   dip(geoip:merged-webrtc-ip) -> WebRTC
   dport(19302, 3478, 5349, 10000, 5350) -> WebRTC
