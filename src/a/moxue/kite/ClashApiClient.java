@@ -350,6 +350,8 @@ public final class ClashApiClient {
         public String rule = "";
         public String proxy = "";
         public String category = "proxy"; // proxy | direct | block
+        public long upload = 0;
+        public long download = 0;
     }
 
     public static String reloadConfigOrError() {
@@ -570,6 +572,9 @@ public final class ClashApiClient {
                     sb.append("\n");
                 }
             }
+            String speedRes = testSpeed(nodeName);
+            sb.append("\n【下载带宽测速】\n");
+            sb.append(speedRes.isEmpty() ? "带宽测速超时或不可用\n" : (speedRes + "\n"));
             return sb.toString();
         } catch (Exception e) {
             return "深度体检失败: " + e.getMessage();
@@ -683,6 +688,8 @@ public final class ClashApiClient {
                 if (c == null) continue;
                 ConnItem item = new ConnItem();
                 item.id = c.optString("id", "");
+                item.upload = c.optLong("upload", 0);
+                item.download = c.optLong("download", 0);
                 JSONObject meta = c.optJSONObject("metadata");
                 if (meta != null) {
                     item.host = meta.optString("host", "");

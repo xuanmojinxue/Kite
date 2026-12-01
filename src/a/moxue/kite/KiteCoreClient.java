@@ -261,8 +261,8 @@ public final class KiteCoreClient {
         try {
             String out = runSu(
                 "sed -n '/^subscription {/,/^}/p' " + CONFIG_PATH + " 2>/dev/null | " +
-                "grep -E \"^\\s*[A-Za-z0-9_-]+:\\s*'https?://\" | " +
-                "sed -E \"s/^\\s*([A-Za-z0-9_-]+):\\s*'([^']*)'.*/\\1|\\2/; s/(token=)[A-Za-z0-9]{4}[A-Za-z0-9]*/\\1****/\"\n"
+                "grep -E \"^[[:space:]]*[A-Za-z0-9_-]+:[[:space:]]*'https?://\" | " +
+                "sed -E \"s/^[[:space:]]*([A-Za-z0-9_-]+):[[:space:]]*'([^']*)'.*/\\1|\\2/; s/(token=)[A-Za-z0-9]{4}[A-Za-z0-9]*/\\1****/\"\n"
             );
             for (String line : out.split("\n")) {
                 line = line.trim();
