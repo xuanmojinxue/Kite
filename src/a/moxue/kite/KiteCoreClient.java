@@ -514,6 +514,22 @@ public final class KiteCoreClient {
         reloadOrSignal();
     }
 
+    public static void unblockDomain(String domain) throws Exception {
+        String cleanDom = domain.trim().toLowerCase(java.util.Locale.US)
+                .replaceAll("^https?://", "").replaceAll("/.*$", "").replaceAll("[^a-z0-9.-]", "");
+        if (cleanDom.isEmpty()) throw new IllegalArgumentException("域名格式无效");
+        runSu(
+            "set -e\n" +
+            "if grep -q 'domain(suffix:" + cleanDom + ") -> block # kite-custom' " + CONFIG_PATH + "; then\n" +
+            "  sed -i '/domain(suffix:" + cleanDom + ") .*# kite-custom/d' " + CONFIG_PATH + "\n" +
+            "else\n" +
+            "  sed -i '/domain(suffix:" + cleanDom + ") .*# kite-custom/d' " + CONFIG_PATH + "\n" +
+            "  sed -i \"/^routing {/a\\\\\n  domain(suffix:" + cleanDom + ") -> direct # kite-custom\" " + CONFIG_PATH + "\n" +
+            "fi\n"
+        );
+        reloadOrSignal();
+    }
+
     public static java.util.Map<String, String> listAppRules() {
         java.util.Map<String, String> map = new java.util.HashMap<>();
         try {

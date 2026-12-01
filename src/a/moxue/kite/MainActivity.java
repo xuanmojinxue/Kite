@@ -1987,27 +1987,21 @@ public class MainActivity extends Activity {
         }));
 
         if (isBlocked) {
-            String[][] opts = {
-                    {"direct", "放行直连", "将该域名加入直连规则并放行"},
-                    {"总模式", "放行代理", "将该域名加入代理规则并放行"}
-            };
-            for (String[] o : opts) {
-                body.addView(makeOptionRow(o[1], o[2], v -> {
-                    holder[0].dismiss();
-                    toast("正在放行 " + domainOrIp + " ...");
-                    ioPool.execute(() -> {
-                        try {
-                            KiteCoreClient.addCustomRule(domainOrIp, o[0]);
-                            mainHandler.post(() -> {
-                                toast("已放行 " + domainOrIp);
-                                showAppConnectionsDetail(appLabel, pkg, backShowSystem);
-                            });
-                        } catch (Exception e) {
-                            mainHandler.post(() -> showTextDialog("放行失败", e.getMessage()));
-                        }
-                    });
-                }));
-            }
+            body.addView(makeOptionRow("取消拦截", "解除对该域名的拦截限制", v -> {
+                holder[0].dismiss();
+                toast("正在取消拦截 " + domainOrIp + " ...");
+                ioPool.execute(() -> {
+                    try {
+                        KiteCoreClient.unblockDomain(domainOrIp);
+                        mainHandler.post(() -> {
+                            toast("已取消拦截 " + domainOrIp);
+                            showAppConnectionsDetail(appLabel, pkg, backShowSystem);
+                        });
+                    } catch (Exception e) {
+                        mainHandler.post(() -> showTextDialog("取消拦截失败", e.getMessage()));
+                    }
+                });
+            }));
         } else {
             body.addView(makeOptionRow("拦截该域名", "阻止 " + domainOrIp + " 的后续请求", v -> {
                 holder[0].dismiss();
