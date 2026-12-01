@@ -268,6 +268,20 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean isGoogleCompatEnabled() {
+        return getSharedPreferences("kite_ext", MODE_PRIVATE).getBoolean("google_compat", false);
+    }
+
+    private void setGoogleCompatEnabled(boolean enabled) {
+        getSharedPreferences("kite_ext", MODE_PRIVATE).edit().putBoolean("google_compat", enabled).apply();
+    }
+
+    private void syncGoogleCompatIfEnabled() {
+        if (isGoogleCompatEnabled()) {
+            KiteCoreClient.ensureGoogleNetAllowed();
+        }
+    }
+
     private void syncKiteExtensionsToCore() {
         ioPool.execute(() -> {
             ClashApiClient.setAppPins(loadExtMap("app_pins"));
@@ -278,6 +292,7 @@ public class MainActivity extends Activity {
                 ClashApiClient.selectGroupTarget("WebRTC", "block");
             } catch (Exception ignored) {
             }
+            syncGoogleCompatIfEnabled();
         });
     }
 
@@ -311,7 +326,10 @@ public class MainActivity extends Activity {
             long now = System.currentTimeMillis();
             if (now - host.lastNetCallbackMs > 2500 && host.isRunning) {
                 host.lastNetCallbackMs = now;
-                host.ioPool.execute(ClashApiClient::notifyNetChange);
+                host.ioPool.execute(() -> {
+                    ClashApiClient.notifyNetChange();
+                    host.syncGoogleCompatIfEnabled();
+                });
             }
         }
     }
@@ -1015,8 +1033,12 @@ public class MainActivity extends Activity {
         statusTitleView.setText(isRunning ? "正在断开..." : "正在连接...");
         ioPool.execute(() -> {
             try {
-                if (isRunning) KiteCoreClient.stop();
-                else KiteCoreClient.start();
+                if (isRunning) {
+                    KiteCoreClient.stop();
+                } else {
+                    syncGoogleCompatIfEnabled();
+                    KiteCoreClient.start();
+                }
             } catch (Exception e) {
                 mainHandler.post(() -> toast("操作失败: " + e.getMessage()));
             } finally {
@@ -1294,6 +1316,7 @@ public class MainActivity extends Activity {
     private void showShareSettingsDialog() {
         ioPool.execute(() -> {
             KiteCoreClient.ShareSettings cur = KiteCoreClient.getShareSettings();
+            KiteCoreClient.GoogleCompatState gc = KiteCoreClient.checkGoogleCompat();
             String footer = ClashApiClient.fetchKiteFooterLine();
             mainHandler.post(() -> {
                 String addr = (cur.wifiIp.isEmpty() ? "未连 WiFi" : cur.wifiIp) + ":" + cur.lanPort;
@@ -1322,6 +1345,26 @@ public class MainActivity extends Activity {
                             holder[0].dismiss();
                             showCustomRulesDialog();
                         }));
+                boolean gcEnabled = isGoogleCompatEnabled();
+                if (gc.colorOs && (gc.restricted || gcEnabled)) {
+                    body.addView(makeSwitchRow(
+                            "Google 联网兼容",
+                            gc.restricted
+                                    ? "检测到系统限制了 Google 服务联网，开启即可自动放行"
+                                    : "启动与切网时自动保持 Play 商店与 GMS 联网",
+                            gcEnabled,
+                            checked -> {
+                                setGoogleCompatEnabled(checked);
+                                if (checked) {
+                                    ioPool.execute(() -> {
+                                        KiteCoreClient.ensureGoogleNetAllowed();
+                                        mainHandler.post(() -> toast("已放行 Google 服务联网"));
+                                    });
+                                } else {
+                                    toast("已关闭 Google 联网兼容");
+                                }
+                            }));
+                }
                 body.addView(makeOptionRow(
                         "官方频道",
                         "t.me/moxue_kite · 点击跳转加入 Telegram 频道",

@@ -174,6 +174,49 @@ public final class KiteCoreClient {
         runSu(cmd);
     }
 
+    public static final class GoogleCompatState {
+        public boolean colorOs;
+        public boolean restricted;
+    }
+
+    public static GoogleCompatState checkGoogleCompat() {
+        GoogleCompatState st = new GoogleCompatState();
+        try {
+            String out = runSu(
+                "[ -f /system/framework/oplus-framework.jar ] || exit 0\n" +
+                "echo 'COLOROS=1'\n" +
+                "for pkg in com.android.vending com.google.android.gms com.google.android.configupdater; do\n" +
+                "  uid=$(cmd package list packages -U --user 0 \"$pkg\" </dev/null 2>/dev/null | awk -v p=\"package:$pkg\" '$1==p {sub(/^uid:/,\"\",$2); print $2; exit}')\n" +
+                "  case \"$uid\" in ''|*[!0-9]*) continue;; esac\n" +
+                "  ans=$(service call networking_control 2 i32 \"$uid\" </dev/null 2>/dev/null || true)\n" +
+                "  if printf '%s' \"$ans\" | grep -q '00000000 00000004'; then echo 'RESTRICTED=1'; break; fi\n" +
+                "done\n"
+            );
+            st.colorOs = out.contains("COLOROS=1");
+            st.restricted = out.contains("RESTRICTED=1");
+        } catch (Exception ignored) {
+        }
+        return st;
+    }
+
+    public static void ensureGoogleNetAllowed() {
+        try {
+            runSu(
+                "[ -f /system/framework/oplus-framework.jar ] || exit 0\n" +
+                "for pkg in com.android.vending com.google.android.gms com.google.android.configupdater; do\n" +
+                "  uid=$(cmd package list packages -U --user 0 \"$pkg\" </dev/null 2>/dev/null | awk -v p=\"package:$pkg\" '$1==p {sub(/^uid:/,\"\",$2); print $2; exit}')\n" +
+                "  case \"$uid\" in ''|*[!0-9]*) continue;; esac\n" +
+                "  [ \"$uid\" -ge 10000 ] && [ \"$uid\" -lt 100000 ] || continue\n" +
+                "  ans=$(service call networking_control 2 i32 \"$uid\" </dev/null 2>/dev/null || true)\n" +
+                "  if printf '%s' \"$ans\" | grep -q '00000000 00000004'; then\n" +
+                "    su 1000 -c \"service call networking_control 1 i32 $uid i32 0\" </dev/null >/dev/null 2>&1 || true\n" +
+                "  fi\n" +
+                "done\n"
+            );
+        } catch (Exception ignored) {
+        }
+    }
+
     public static Status getStatus(boolean tryRoot) {
         Status s = new Status();
         if (tryRoot) {
