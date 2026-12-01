@@ -1766,6 +1766,15 @@ public class MainActivity extends Activity {
         sv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(310)));
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
+
+        TextView tvActive = new TextView(this);
+        tvActive.setText("当前活跃连接");
+        tvActive.setTextColor(0xFF64748B);
+        tvActive.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvActive.setTypeface(Typeface.DEFAULT_BOLD);
+        tvActive.setPadding(dp(4), dp(4), dp(4), dp(6));
+        list.addView(tvActive);
+
         for (ClashApiClient.ConnItem c : g.conns) {
             String sub = c.rule + "  →  " + c.proxy + "  ·  ↑" + fmtBytes(c.upload) + " ↓" + fmtBytes(c.download) + " · 点击掐断";
             list.addView(makeOptionRow(c.host, sub, v -> {
@@ -1779,6 +1788,45 @@ public class MainActivity extends Activity {
                 });
             }));
         }
+
+        TextView tvRecent = new TextView(this);
+        tvRecent.setText("最近访问域名");
+        tvRecent.setTextColor(0xFF64748B);
+        tvRecent.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvRecent.setTypeface(Typeface.DEFAULT_BOLD);
+        tvRecent.setPadding(dp(4), dp(10), dp(4), dp(6));
+        list.addView(tvRecent);
+
+        LinearLayout recentBox = new LinearLayout(this);
+        recentBox.setOrientation(LinearLayout.VERTICAL);
+        list.addView(recentBox);
+
+        String traceProc = g.pkg.isEmpty() ? g.key : (g.pkg.length() > 15 ? g.pkg.substring(0, 15) : g.pkg);
+        ioPool.execute(() -> {
+            List<ClashApiClient.TraceEventItem> events = ClashApiClient.fetchAppTrace(traceProc, false, 60);
+            mainHandler.post(() -> {
+                Set<String> seenDom = new HashSet<>();
+                for (ClashApiClient.TraceEventItem ev : events) {
+                    if (!seenDom.add(ev.domain + "|" + ev.outbound)) continue;
+                    String tag = ev.blocked ? "[已拦截]" : "[" + ev.outbound + "]";
+                    recentBox.addView(makeOptionRow(ev.domain + "  " + tag,
+                            ev.network.toUpperCase(Locale.US) + " -> " + ev.destination + " · " + ev.rule,
+                            v -> {
+                                holder[0].dismiss();
+                                showRescueDomainDialog(ev.domain, g.label);
+                            }));
+                }
+                if (seenDom.isEmpty()) {
+                    TextView empty = new TextView(MainActivity.this);
+                    empty.setText("暂无最近域名记录");
+                    empty.setTextColor(0xFF94A3B8);
+                    empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                    empty.setPadding(dp(4), dp(4), dp(4), dp(4));
+                    recentBox.addView(empty);
+                }
+            });
+        });
+
         sv.addView(list);
         body.addView(sv);
 
@@ -1953,8 +2001,10 @@ public class MainActivity extends Activity {
                             String sub = "代理 " + fmtBytes(proxyTot) + " · 直连 " + fmtBytes(directTot)
                                     + " · 拦截 " + st.blockCount + "次";
                             list.addView(makeOptionRow(lbl, sub, v -> {
-                                holder[0].dismiss();
-                                showSingleAppTraceDialog(lbl, st.process);
+                                if (meta != null) {
+                                    holder[0].dismiss();
+                                    showSingleAppRulePicker(lbl, meta.pkg);
+                                }
                             }));
                         }
                         if (count == 0) {
@@ -2157,11 +2207,6 @@ public class MainActivity extends Activity {
         body.addView(makeOptionRow("专属节点", "点击选择独立节点，再次点击即可取消", v -> {
             holder[0].dismiss();
             showNodePinPicker(appLabel, pkg, false);
-        }));
-
-        body.addView(makeOptionRow("实时域名透视", "查看该应用最近连接的所有域名、IP 与规则", v -> {
-            holder[0].dismiss();
-            showSingleAppTraceDialog(appLabel, pkg);
         }));
 
         LinearLayout actions = makeActionRow(makeDialogBtn("取消", false, v -> holder[0].dismiss()));
