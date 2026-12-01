@@ -1023,10 +1023,6 @@ public class MainActivity extends Activity {
                         holder[0].dismiss();
                         showCustomRulesDialog();
                     }));
-                    body.addView(makeOptionRow("应用网络中心", "应用分流 · 专属节点 · 偷跑排行 · 域名透视", v -> {
-                        holder[0].dismiss();
-                        showAppRulesDialog();
-                    }));
 
                     LinearLayout actions = makeActionRow(
                             makeDialogBtn("取消", false, v -> holder[0].dismiss()),
@@ -1354,13 +1350,13 @@ public class MainActivity extends Activity {
 
     private void showOverflowMenu(View anchor) {
         PopupMenu menu = new PopupMenu(this, anchor);
-        menu.getMenu().add(0, 1, 0, "实时连接");
+        menu.getMenu().add(0, 1, 0, "应用网络");
         menu.getMenu().add(0, 2, 1, "运行日志");
         menu.getMenu().add(0, 3, 2, "设置");
         menu.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
                 case 1:
-                    showConnectionsDialog("all");
+                    showAppNetworkDialog(false);
                     return true;
                 case 2:
                     ioPool.execute(() -> {
@@ -1633,252 +1629,47 @@ public class MainActivity extends Activity {
         return chip;
     }
 
-    private void showConnectionsDialog(String scope) {
-        ioPool.execute(() -> {
-            List<ClashApiClient.ConnItem> all = ClashApiClient.fetchConnections();
-            Map<String, AppMeta> appIndex = buildAppMetaIndex();
-
-            Map<String, AppConnGroup> grouped = new java.util.LinkedHashMap<>();
-            for (ClashApiClient.ConnItem c : all) {
-                String proc = c.process == null ? "" : c.process.trim();
-                AppMeta meta = proc.isEmpty() ? null : appIndex.get(proc);
-                if (meta == null && proc.length() >= 12) {
-                    for (AppMeta candidate : appIndex.values()) {
-                        if (candidate.pkg.startsWith(proc)) {
-                            meta = candidate;
-                            break;
-                        }
-                    }
-                }
-                String key = meta != null ? meta.pkg : (proc.isEmpty() ? "__system__" : proc);
-                AppConnGroup g = grouped.get(key);
-                if (g == null) {
-                    g = new AppConnGroup();
-                    g.key = key;
-                    g.pkg = meta != null ? meta.pkg : "";
-                    g.label = meta != null ? meta.label : (proc.isEmpty() ? "系统内核 / 其他进程" : proc);
-                    g.isSystem = meta == null || meta.isSystem;
-                    grouped.put(key, g);
-                }
-                g.upBytes += c.upload;
-                g.downBytes += c.download;
-                if ("direct".equals(c.category)) g.directCount++;
-                else if ("block".equals(c.category)) g.blockCount++;
-                else g.proxyCount++;
-                g.conns.add(c);
+    private AppMeta resolveMetaForProcess(Map<String, AppMeta> appIndex, String proc) {
+        if (proc == null || proc.isEmpty()) return null;
+        AppMeta meta = appIndex.get(proc);
+        if (meta == null && proc.length() >= 12) {
+            for (AppMeta candidate : appIndex.values()) {
+                if (candidate.pkg.startsWith(proc)) return candidate;
             }
-            List<AppConnGroup> groups = new ArrayList<>(grouped.values());
-            groups.sort((a, b) -> Integer.compare(b.conns.size(), a.conns.size()));
-
-            mainHandler.post(() -> {
-                final AlertDialog[] holder = new AlertDialog[1];
-                final String[] curScope = {scope == null || scope.isEmpty() ? "user" : scope};
-                final String[] curQuery = {""};
-
-                LinearLayout body = new LinearLayout(this);
-                body.setOrientation(LinearLayout.VERTICAL);
-
-                LinearLayout list = new LinearLayout(this);
-                list.setOrientation(LinearLayout.VERTICAL);
-
-                LinearLayout chips = new LinearLayout(this);
-                chips.setOrientation(LinearLayout.HORIZONTAL);
-                chips.setPadding(0, 0, 0, dp(8));
-
-                final Runnable[] render = new Runnable[1];
-                render[0] = () -> {
-                    chips.removeAllViews();
-                    String[][] scopes = {{"user", "非系统应用"}, {"system", "系统应用"}, {"all", "全部"}};
-                    for (String[] s : scopes) {
-                        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                        lp.rightMargin = dp(6);
-                        chips.addView(makeFilterChip(s[1], s[0].equals(curScope[0]), v -> {
-                            curScope[0] = s[0];
-                            render[0].run();
-                        }), lp);
-                    }
-
-                    list.removeAllViews();
-                    int shown = 0;
-                    for (AppConnGroup g : groups) {
-                        if ("user".equals(curScope[0]) && g.isSystem) continue;
-                        if ("system".equals(curScope[0]) && !g.isSystem) continue;
-                        if (!curQuery[0].isEmpty()
-                                && !g.label.toLowerCase(Locale.US).contains(curQuery[0])
-                                && !g.key.toLowerCase(Locale.US).contains(curQuery[0])) {
-                            continue;
-                        }
-                        shown++;
-                        StringBuilder sb = new StringBuilder();
-                        sb.append("活跃 ").append(g.conns.size()).append(" 条");
-                        if (g.proxyCount > 0) sb.append(" · 代理 ").append(g.proxyCount);
-                        if (g.directCount > 0) sb.append(" · 直连 ").append(g.directCount);
-                        if (g.blockCount > 0) sb.append(" · 拦截 ").append(g.blockCount);
-                        sb.append(" · ↑").append(fmtBytes(g.upBytes)).append(" ↓").append(fmtBytes(g.downBytes));
-                        list.addView(makeOptionRow(g.label, sb.toString(), v -> {
-                            holder[0].dismiss();
-                            showAppConnectionsDetail(g, curScope[0]);
-                        }));
-                    }
-                    if (shown == 0) {
-                        TextView empty = new TextView(MainActivity.this);
-                        empty.setText("当前筛选下没有活跃应用连接");
-                        empty.setTextColor(0xFF94A3B8);
-                        empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-                        empty.setGravity(Gravity.CENTER);
-                        empty.setPadding(dp(12), dp(36), dp(12), dp(36));
-                        list.addView(empty);
-                    }
-                };
-
-                body.addView(makeSearchBox("搜索应用名或包名...", q -> {
-                    curQuery[0] = q;
-                    render[0].run();
-                }));
-                body.addView(chips);
-
-                ScrollView sv = new ScrollView(this);
-                sv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(300)));
-                sv.addView(list);
-                body.addView(sv);
-
-                render[0].run();
-
-                LinearLayout actions = makeActionRow(
-                        makeDialogBtn("刷新", false, v -> {
-                            holder[0].dismiss();
-                            showConnectionsDialog(curScope[0]);
-                        }),
-                        makeDialogBtn("关闭", true, v -> holder[0].dismiss())
-                );
-                holder[0] = showModernDialog("实时连接", "按应用聚合当前连接，点击应用查看明细", body, actions);
-            });
-        });
-    }
-
-    private void showAppConnectionsDetail(AppConnGroup g, String backScope) {
-        final AlertDialog[] holder = new AlertDialog[1];
-        LinearLayout body = new LinearLayout(this);
-        body.setOrientation(LinearLayout.VERTICAL);
-
-        ScrollView sv = new ScrollView(this);
-        sv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(310)));
-        LinearLayout list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-
-        TextView tvActive = new TextView(this);
-        tvActive.setText("当前活跃连接");
-        tvActive.setTextColor(0xFF64748B);
-        tvActive.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        tvActive.setTypeface(Typeface.DEFAULT_BOLD);
-        tvActive.setPadding(dp(4), dp(4), dp(4), dp(6));
-        list.addView(tvActive);
-
-        for (ClashApiClient.ConnItem c : g.conns) {
-            String sub = c.rule + "  →  " + c.proxy + "  ·  ↑" + fmtBytes(c.upload) + " ↓" + fmtBytes(c.download) + " · 点击掐断";
-            list.addView(makeOptionRow(c.host, sub, v -> {
-                ioPool.execute(() -> {
-                    boolean ok = ClashApiClient.closeConnection(c.id);
-                    mainHandler.post(() -> {
-                        toast(ok ? "已掐断该连接" : "连接已结束");
-                        holder[0].dismiss();
-                        showConnectionsDialog(backScope);
-                    });
-                });
-            }));
         }
-
-        TextView tvRecent = new TextView(this);
-        tvRecent.setText("最近访问域名");
-        tvRecent.setTextColor(0xFF64748B);
-        tvRecent.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        tvRecent.setTypeface(Typeface.DEFAULT_BOLD);
-        tvRecent.setPadding(dp(4), dp(10), dp(4), dp(6));
-        list.addView(tvRecent);
-
-        LinearLayout recentBox = new LinearLayout(this);
-        recentBox.setOrientation(LinearLayout.VERTICAL);
-        list.addView(recentBox);
-
-        String traceProc = g.pkg.isEmpty() ? g.key : (g.pkg.length() > 15 ? g.pkg.substring(0, 15) : g.pkg);
-        ioPool.execute(() -> {
-            List<ClashApiClient.TraceEventItem> events = ClashApiClient.fetchAppTrace(traceProc, false, 60);
-            mainHandler.post(() -> {
-                Set<String> seenDom = new HashSet<>();
-                for (ClashApiClient.TraceEventItem ev : events) {
-                    if (!seenDom.add(ev.domain + "|" + ev.outbound)) continue;
-                    String tag = ev.blocked ? "[已拦截]" : "[" + ev.outbound + "]";
-                    recentBox.addView(makeOptionRow(ev.domain + "  " + tag,
-                            ev.network.toUpperCase(Locale.US) + " -> " + ev.destination + " · " + ev.rule,
-                            v -> {
-                                holder[0].dismiss();
-                                showRescueDomainDialog(ev.domain, g.label);
-                            }));
-                }
-                if (seenDom.isEmpty()) {
-                    TextView empty = new TextView(MainActivity.this);
-                    empty.setText("暂无最近域名记录");
-                    empty.setTextColor(0xFF94A3B8);
-                    empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-                    empty.setPadding(dp(4), dp(4), dp(4), dp(4));
-                    recentBox.addView(empty);
-                }
-            });
-        });
-
-        sv.addView(list);
-        body.addView(sv);
-
-        LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setGravity(Gravity.END);
-        actions.setPadding(0, dp(10), 0, 0);
-        actions.addView(makeDialogBtn("返回", false, v -> {
-            holder[0].dismiss();
-            showConnectionsDialog(backScope);
-        }));
-        if (!g.pkg.isEmpty()) {
-            actions.addView(makeDialogBtn("分流设置", false, v -> {
-                holder[0].dismiss();
-                showSingleAppRulePicker(g.label, g.pkg);
-            }));
-        }
-        actions.addView(makeDialogBtn("掐断全部", true, v -> {
-            holder[0].dismiss();
-            ioPool.execute(() -> {
-                for (ClashApiClient.ConnItem c : g.conns) {
-                    ClashApiClient.closeConnection(c.id);
-                }
-                mainHandler.post(() -> {
-                    toast("已掐断 " + g.label + " 全部连接");
-                    showConnectionsDialog(backScope);
-                });
-            });
-        }));
-        holder[0] = showModernDialog(g.label, g.pkg.isEmpty() ? "系统进程连接明细" : g.pkg, body, actions);
+        return meta;
     }
 
-    private static final class AppEntry {
-        String label;
-        String pkg;
-        String rule;
-        boolean isSystem;
-    }
-
-    private void showAppRulesDialog() {
-        showAppCenterDialog(0);
-    }
-
-    private void showAppCenterDialog(int tab) {
-        toast("正在读取应用网络中心...");
+    private void showAppNetworkDialog(boolean initialShowSystem) {
+        toast("正在读取应用网络...");
         ioPool.execute(() -> {
             Map<String, String> rules = KiteCoreClient.listAppRules();
             Map<String, String> appPins = loadExtMap("app_pins");
-            List<ClashApiClient.AppStatItem> statsList = tab == 1 ? ClashApiClient.fetchAppStats() : new ArrayList<>();
-            List<ClashApiClient.TraceEventItem> blockedList = tab == 2 ? ClashApiClient.fetchAppTrace("", true, 80) : new ArrayList<>();
-
+            List<ClashApiClient.ConnItem> liveConns = ClashApiClient.fetchConnections();
+            List<ClashApiClient.AppStatItem> statsList = ClashApiClient.fetchAppStats();
             Map<String, AppMeta> appIndex = buildAppMetaIndex();
+
+            Map<String, Integer> liveCountMap = new HashMap<>();
+            Map<String, Long> upMap = new HashMap<>();
+            Map<String, Long> downMap = new HashMap<>();
+            for (ClashApiClient.ConnItem c : liveConns) {
+                AppMeta m = resolveMetaForProcess(appIndex, c.process == null ? "" : c.process.trim());
+                String key = m != null ? m.pkg : (c.process == null ? "" : c.process.trim());
+                if (!key.isEmpty()) {
+                    liveCountMap.put(key, liveCountMap.getOrDefault(key, 0) + 1);
+                    upMap.put(key, upMap.getOrDefault(key, 0L) + c.upload);
+                    downMap.put(key, downMap.getOrDefault(key, 0L) + c.download);
+                }
+            }
+            for (ClashApiClient.AppStatItem st : statsList) {
+                AppMeta m = resolveMetaForProcess(appIndex, st.process);
+                String key = m != null ? m.pkg : st.process;
+                if (!key.isEmpty() && !upMap.containsKey(key)) {
+                    upMap.put(key, st.proxyUp + st.directUp);
+                    downMap.put(key, st.proxyDown + st.directDown);
+                }
+            }
+
             List<AppEntry> items = new ArrayList<>();
             String selfPkg = getPackageName();
             Set<String> seenPkg = new HashSet<>();
@@ -1893,6 +1684,9 @@ public class MainActivity extends Activity {
                 items.add(e);
             }
             items.sort((a, b) -> {
+                int la = liveCountMap.getOrDefault(a.pkg, 0);
+                int lb = liveCountMap.getOrDefault(b.pkg, 0);
+                if (la != lb) return Integer.compare(lb, la);
                 boolean ar = !a.rule.isEmpty() || appPins.containsKey(a.pkg);
                 boolean br = !b.rule.isEmpty() || appPins.containsKey(b.pkg);
                 if (ar != br) return ar ? -1 : 1;
@@ -1901,147 +1695,240 @@ public class MainActivity extends Activity {
 
             mainHandler.post(() -> {
                 final AlertDialog[] holder = new AlertDialog[1];
-                final boolean[] showSystem = {false};
+                final boolean[] showSystem = {initialShowSystem};
                 final String[] curQuery = {""};
 
                 LinearLayout body = new LinearLayout(this);
                 body.setOrientation(LinearLayout.VERTICAL);
 
-                LinearLayout tabs = new LinearLayout(this);
-                tabs.setOrientation(LinearLayout.HORIZONTAL);
-                tabs.setPadding(0, 0, 0, dp(8));
-                String[] tabTitles = {"应用分流", "流量排行", "拦截救活"};
-                for (int i = 0; i < 3; i++) {
-                    final int idx = i;
-                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    lp.rightMargin = dp(6);
-                    tabs.addView(makeFilterChip(tabTitles[i], tab == i, v -> {
-                        holder[0].dismiss();
-                        showAppCenterDialog(idx);
-                    }), lp);
-                }
-                body.addView(tabs);
+                LinearLayout topRow = new LinearLayout(this);
+                topRow.setOrientation(LinearLayout.HORIZONTAL);
+                topRow.setGravity(Gravity.CENTER_VERTICAL);
+                LinearLayout.LayoutParams trlp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                trlp.bottomMargin = dp(8);
+                topRow.setLayoutParams(trlp);
 
-                LinearLayout scopeChips = new LinearLayout(this);
-                scopeChips.setOrientation(LinearLayout.HORIZONTAL);
-                scopeChips.setPadding(0, 0, 0, dp(8));
+                LinearLayout sysCard = new LinearLayout(this);
+                sysCard.setOrientation(LinearLayout.HORIZONTAL);
+                sysCard.setGravity(Gravity.CENTER_VERTICAL);
+                sysCard.setPadding(dp(10), dp(10), dp(10), dp(10));
+                LinearLayout.LayoutParams sclp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                sclp.rightMargin = dp(8);
+                sysCard.setLayoutParams(sclp);
+
+                TextView tvSysLabel = new TextView(this);
+                tvSysLabel.setText("系统应用");
+                tvSysLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                tvSysLabel.setTypeface(Typeface.DEFAULT_BOLD);
+                sysCard.addView(tvSysLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                TextView tvSysState = new TextView(this);
+                tvSysState.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                tvSysState.setTypeface(Typeface.DEFAULT_BOLD);
+                tvSysState.setPadding(dp(7), dp(2), dp(7), dp(2));
+                sysCard.addView(tvSysState);
 
                 LinearLayout list = new LinearLayout(this);
                 list.setOrientation(LinearLayout.VERTICAL);
 
                 final Runnable[] render = new Runnable[1];
                 render[0] = () -> {
-                    if (tab < 2) {
-                        scopeChips.removeAllViews();
-                        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(
-                                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                        lp1.rightMargin = dp(6);
-                        scopeChips.addView(makeFilterChip("非系统应用", !showSystem[0], v -> {
-                            showSystem[0] = false;
-                            render[0].run();
-                        }), lp1);
-                        scopeChips.addView(makeFilterChip("系统应用", showSystem[0], v -> {
-                            showSystem[0] = true;
-                            render[0].run();
-                        }));
-                    }
+                    GradientDrawable cbg = new GradientDrawable();
+                    cbg.setCornerRadius(dp(10));
+                    cbg.setColor(showSystem[0] ? 0xFFFDF2F8 : 0xFFF8FAFC);
+                    cbg.setStroke(dp(1), showSystem[0] ? COLOR_PINK : 0xFFE2E8F0);
+                    sysCard.setBackground(cbg);
+                    tvSysLabel.setTextColor(showSystem[0] ? COLOR_PINK : 0xFF334155);
+                    tvSysState.setText(showSystem[0] ? "已开启" : "已关闭");
+                    tvSysState.setTextColor(showSystem[0] ? Color.WHITE : 0xFF64748B);
+                    GradientDrawable sbg = new GradientDrawable();
+                    sbg.setCornerRadius(dp(8));
+                    sbg.setColor(showSystem[0] ? COLOR_PINK : 0xFFE2E8F0);
+                    tvSysState.setBackground(sbg);
 
                     list.removeAllViews();
-                    if (tab == 0) {
-                        int count = 0;
-                        for (AppEntry e : items) {
-                            if (e.isSystem != showSystem[0]) continue;
-                            if (!curQuery[0].isEmpty()
-                                    && !e.label.toLowerCase(Locale.US).contains(curQuery[0])
-                                    && !e.pkg.toLowerCase(Locale.US).contains(curQuery[0])) {
-                                continue;
-                            }
-                            count++;
-                            StringBuilder badge = new StringBuilder();
-                            if (appPins.containsKey(e.pkg)) {
-                                badge.append("[锁节点: ").append(appPins.get(e.pkg)).append("]");
-                            } else if ("direct".equals(e.rule)) {
-                                badge.append("[强制直连]");
-                            } else if ("block".equals(e.rule)) {
-                                badge.append("[禁止联网]");
-                            } else if (!e.rule.isEmpty()) {
-                                badge.append("[强制代理]");
-                            } else {
-                                badge.append("跟随全局");
-                            }
-                            list.addView(makeOptionRow(e.label + "  " + badge, e.pkg, v -> {
-                                holder[0].dismiss();
-                                showSingleAppRulePicker(e.label, e.pkg);
-                            }));
+                    int count = 0;
+                    for (AppEntry e : items) {
+                        if (e.isSystem != showSystem[0]) continue;
+                        if (!curQuery[0].isEmpty()
+                                && !e.label.toLowerCase(Locale.US).contains(curQuery[0])
+                                && !e.pkg.toLowerCase(Locale.US).contains(curQuery[0])) {
+                            continue;
                         }
-                        if (count == 0) {
-                            TextView empty = new TextView(MainActivity.this);
-                            empty.setText("未找到匹配的应用");
-                            empty.setTextColor(0xFF94A3B8);
-                            empty.setPadding(dp(4), dp(16), dp(4), dp(16));
-                            list.addView(empty);
-                        }
-                    } else if (tab == 1) {
-                        int count = 0;
-                        for (ClashApiClient.AppStatItem st : statsList) {
-                            AppMeta meta = appIndex.get(st.process);
-                            boolean isSys = meta == null || meta.isSystem;
-                            if (isSys != showSystem[0]) continue;
-                            String lbl = meta != null ? meta.label : st.process;
-                            String pkg = meta != null ? meta.pkg : st.process;
-                            if (!curQuery[0].isEmpty()
-                                    && !lbl.toLowerCase(Locale.US).contains(curQuery[0])
-                                    && !pkg.toLowerCase(Locale.US).contains(curQuery[0])) {
-                                continue;
-                            }
-                            count++;
-                            long proxyTot = st.proxyUp + st.proxyDown;
-                            long directTot = st.directUp + st.directDown;
-                            String sub = "代理 " + fmtBytes(proxyTot) + " · 直连 " + fmtBytes(directTot)
-                                    + " · 拦截 " + st.blockCount + "次";
-                            list.addView(makeOptionRow(lbl, sub, v -> {
-                                if (meta != null) {
-                                    holder[0].dismiss();
-                                    showSingleAppRulePicker(lbl, meta.pkg);
-                                }
-                            }));
-                        }
-                        if (count == 0) {
-                            TextView empty = new TextView(MainActivity.this);
-                            empty.setText(statsList.isEmpty() ? "暂无应用流量统计，上网产生连接后即实时统计。" : "当前分类下暂无匹配统计");
-                            empty.setTextColor(0xFF64748B);
-                            empty.setPadding(dp(4), dp(12), dp(4), dp(12));
-                            list.addView(empty);
-                        }
-                    } else {
-                        if (blockedList.isEmpty()) {
-                            TextView empty = new TextView(MainActivity.this);
-                            empty.setText("最近暂无被拦截或失败的请求。");
-                            empty.setTextColor(0xFF64748B);
-                            empty.setPadding(dp(4), dp(12), dp(4), dp(12));
-                            list.addView(empty);
+                        count++;
+                        String badge;
+                        if (appPins.containsKey(e.pkg)) {
+                            badge = "[专属: " + appPins.get(e.pkg) + "]";
+                        } else if ("direct".equals(e.rule)) {
+                            badge = "[强制直连]";
+                        } else if ("block".equals(e.rule)) {
+                            badge = "[禁止联网]";
                         } else {
-                            for (ClashApiClient.TraceEventItem ev : blockedList) {
-                                AppMeta meta = appIndex.get(ev.process);
-                                String lbl = meta != null ? meta.label : ev.process;
-                                list.addView(makeOptionRow(ev.domain + "  [" + lbl + "]",
-                                        "命中: " + ev.outbound + " · " + ev.rule + " · 点击救活", v -> {
-                                            holder[0].dismiss();
-                                            showRescueDomainDialog(ev.domain, lbl);
-                                        }));
-                            }
+                            badge = "跟随全局";
                         }
+                        int live = liveCountMap.getOrDefault(e.pkg, 0);
+                        long up = upMap.getOrDefault(e.pkg, 0L);
+                        long down = downMap.getOrDefault(e.pkg, 0L);
+                        StringBuilder sub = new StringBuilder(e.pkg);
+                        if (live > 0) sub.append(" · 活跃 ").append(live).append(" 条");
+                        if (up > 0 || down > 0) sub.append(" · ↑").append(fmtBytes(up)).append(" ↓").append(fmtBytes(down));
+                        list.addView(makeOptionRow(e.label + "  " + badge, sub.toString(), v -> {
+                            holder[0].dismiss();
+                            showSingleAppRulePicker(e.label, e.pkg, showSystem[0]);
+                        }));
+                    }
+                    if (count == 0) {
+                        TextView empty = new TextView(MainActivity.this);
+                        empty.setText("未找到匹配的应用");
+                        empty.setTextColor(0xFF94A3B8);
+                        empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                        empty.setGravity(Gravity.CENTER);
+                        empty.setPadding(dp(12), dp(36), dp(12), dp(36));
+                        list.addView(empty);
                     }
                 };
 
-                if (tab < 2) {
-                    body.addView(makeSearchBox("搜索应用名或包名...", q -> {
-                        curQuery[0] = q;
-                        render[0].run();
-                    }));
-                    body.addView(scopeChips);
+                sysCard.setOnClickListener(v -> {
+                    showSystem[0] = !showSystem[0];
+                    render[0].run();
+                });
+
+                EditText search = makeSearchBox("搜索应用...", q -> {
+                    curQuery[0] = q;
+                    render[0].run();
+                });
+                LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.25f);
+                search.setLayoutParams(slp);
+
+                topRow.addView(sysCard);
+                topRow.addView(search);
+                body.addView(topRow);
+
+                ScrollView sv = new ScrollView(this);
+                sv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(330)));
+                sv.addView(list);
+                body.addView(sv);
+
+                render[0].run();
+
+                LinearLayout actions = makeActionRow(
+                        makeDialogBtn("刷新", false, v -> {
+                            holder[0].dismiss();
+                            showAppNetworkDialog(showSystem[0]);
+                        }),
+                        makeDialogBtn("关闭", true, v -> holder[0].dismiss())
+                );
+                holder[0] = showModernDialog("应用网络", "点击应用管理分流规则与抓包连接", body, actions);
+            });
+        });
+    }
+
+    private void showAppConnectionsDetail(String appLabel, String pkg, boolean backShowSystem) {
+        toast("正在抓取连接记录...");
+        ioPool.execute(() -> {
+            List<ClashApiClient.ConnItem> allConns = ClashApiClient.fetchConnections();
+            List<ClashApiClient.ConnItem> activeConns = new ArrayList<>();
+            String shortPkg = pkg.length() > 15 ? pkg.substring(0, 15) : pkg;
+            for (ClashApiClient.ConnItem c : allConns) {
+                String proc = c.process == null ? "" : c.process.trim();
+                if (pkg.equals(proc) || (!shortPkg.isEmpty() && proc.startsWith(shortPkg))) {
+                    activeConns.add(c);
                 }
+            }
+            List<ClashApiClient.TraceEventItem> traceEvents = ClashApiClient.fetchAppTrace(shortPkg, false, 100);
+
+            mainHandler.post(() -> {
+                final AlertDialog[] holder = new AlertDialog[1];
+                final String[] filterMode = {"all"}; // all | active | blocked
+                final String[] curQuery = {""};
+
+                LinearLayout body = new LinearLayout(this);
+                body.setOrientation(LinearLayout.VERTICAL);
+
+                LinearLayout chips = new LinearLayout(this);
+                chips.setOrientation(LinearLayout.HORIZONTAL);
+                chips.setPadding(0, 0, 0, dp(8));
+
+                LinearLayout list = new LinearLayout(this);
+                list.setOrientation(LinearLayout.VERTICAL);
+
+                final Runnable[] render = new Runnable[1];
+                render[0] = () -> {
+                    chips.removeAllViews();
+                    String[][] modes = {{"all", "全部"}, {"active", "活跃"}, {"blocked", "已拦截"}};
+                    for (String[] m : modes) {
+                        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        lp.rightMargin = dp(6);
+                        chips.addView(makeFilterChip(m[1], m[0].equals(filterMode[0]), v -> {
+                            filterMode[0] = m[0];
+                            render[0].run();
+                        }), lp);
+                    }
+
+                    list.removeAllViews();
+                    int shown = 0;
+
+                    if (!"blocked".equals(filterMode[0])) {
+                        for (ClashApiClient.ConnItem c : activeConns) {
+                            String dest = c.destination.isEmpty() ? c.host : c.destination;
+                            if (!curQuery[0].isEmpty()
+                                    && !c.host.toLowerCase(Locale.US).contains(curQuery[0])
+                                    && !dest.toLowerCase(Locale.US).contains(curQuery[0])) {
+                                continue;
+                            }
+                            shown++;
+                            String proto = c.network.toUpperCase(Locale.US);
+                            String title = "[活跃 · " + proto + "] " + c.host;
+                            String sub = dest + " · " + c.rule + " → " + c.proxy
+                                    + " · ↑" + fmtBytes(c.upload) + " ↓" + fmtBytes(c.download);
+                            list.addView(makeOptionRow(title, sub, v -> {
+                                holder[0].dismiss();
+                                showPacketItemAction(appLabel, pkg, backShowSystem, c.host, dest, c.id);
+                            }));
+                        }
+                    }
+
+                    if (!"active".equals(filterMode[0])) {
+                        Set<String> seen = new HashSet<>();
+                        for (ClashApiClient.TraceEventItem ev : traceEvents) {
+                            if ("blocked".equals(filterMode[0]) && !ev.blocked) continue;
+                            if (!curQuery[0].isEmpty()
+                                    && !ev.domain.toLowerCase(Locale.US).contains(curQuery[0])
+                                    && !ev.destination.toLowerCase(Locale.US).contains(curQuery[0])) {
+                                continue;
+                            }
+                            if (!seen.add(ev.domain + "|" + ev.destination + "|" + ev.outbound)) continue;
+                            shown++;
+                            String tag = ev.blocked ? "已拦截" : ev.outbound;
+                            String title = "[" + ev.network.toUpperCase(Locale.US) + " · " + tag + "] " + ev.domain;
+                            String sub = ev.destination + " · " + ev.rule;
+                            list.addView(makeOptionRow(title, sub, v -> {
+                                holder[0].dismiss();
+                                showPacketItemAction(appLabel, pkg, backShowSystem, ev.domain, ev.destination, null);
+                            }));
+                        }
+                    }
+
+                    if (shown == 0) {
+                        TextView empty = new TextView(MainActivity.this);
+                        empty.setText("暂无匹配的网络请求记录，打开该应用产生流量后刷新即可。");
+                        empty.setTextColor(0xFF94A3B8);
+                        empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                        empty.setGravity(Gravity.CENTER);
+                        empty.setPadding(dp(12), dp(32), dp(12), dp(32));
+                        list.addView(empty);
+                    }
+                };
+
+                body.addView(makeSearchBox("搜索域名、IP 或端口...", q -> {
+                    curQuery[0] = q;
+                    render[0].run();
+                }));
+                body.addView(chips);
 
                 ScrollView sv = new ScrollView(this);
                 sv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(310)));
@@ -2050,73 +1937,101 @@ public class MainActivity extends Activity {
 
                 render[0].run();
 
-                LinearLayout actions = makeActionRow(makeDialogBtn("关闭", true, v -> holder[0].dismiss()));
-                holder[0] = showModernDialog("应用网络中心", "应用分流 · 流量排行 · 拦截救活", body, actions);
+                LinearLayout actions = new LinearLayout(this);
+                actions.setOrientation(LinearLayout.HORIZONTAL);
+                actions.setGravity(Gravity.END);
+                actions.setPadding(0, dp(10), 0, 0);
+                actions.addView(makeDialogBtn("返回", false, v -> {
+                    holder[0].dismiss();
+                    showSingleAppRulePicker(appLabel, pkg, backShowSystem);
+                }));
+                actions.addView(makeDialogBtn("刷新", false, v -> {
+                    holder[0].dismiss();
+                    showAppConnectionsDetail(appLabel, pkg, backShowSystem);
+                }));
+                if (!activeConns.isEmpty()) {
+                    actions.addView(makeDialogBtn("掐断全部", true, v -> {
+                        holder[0].dismiss();
+                        ioPool.execute(() -> {
+                            for (ClashApiClient.ConnItem c : activeConns) {
+                                ClashApiClient.closeConnection(c.id);
+                            }
+                            mainHandler.post(() -> {
+                                toast("已掐断 " + appLabel + " 全部活跃连接");
+                                showAppConnectionsDetail(appLabel, pkg, backShowSystem);
+                            });
+                        });
+                    }));
+                }
+                holder[0] = showModernDialog("抓包连接 · " + appLabel, pkg, body, actions);
             });
         });
     }
 
-    private void showRescueDomainDialog(String domain, String appLabel) {
+    private void showPacketItemAction(String appLabel, String pkg, boolean backShowSystem,
+                                      String domainOrIp, String destination, String connId) {
         final AlertDialog[] holder = new AlertDialog[1];
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
+
+        body.addView(makeOptionRow("复制目标地址", domainOrIp + " (" + destination + ")", v -> {
+            holder[0].dismiss();
+            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(ClipData.newPlainText("kite_target", domainOrIp));
+            }
+            toast("已复制 " + domainOrIp);
+            showAppConnectionsDetail(appLabel, pkg, backShowSystem);
+        }));
+
         String[][] opts = {
-                {"direct", "加为强制直连", "让 " + domain + " 绕过拦截与代理直连放行"},
-                {"总模式", "加为强制代理", "让 " + domain + " 走代理通道放行"}
+                {"direct", "设为强制直连", "让 " + domainOrIp + " 绕过代理直接联网"},
+                {"总模式", "设为强制代理", "让 " + domainOrIp + " 走代理通道"},
+                {"block", "拦截该域名", "阻止 " + domainOrIp + " 的后续请求"}
         };
         for (String[] o : opts) {
             body.addView(makeOptionRow(o[1], o[2], v -> {
                 holder[0].dismiss();
-                toast("正在救活 " + domain + " ...");
+                toast("正在应用规则...");
                 ioPool.execute(() -> {
                     try {
-                        KiteCoreClient.addCustomRule(domain, o[0]);
-                        mainHandler.post(() -> toast("已救活 " + domain + "（热重载生效）"));
+                        KiteCoreClient.addCustomRule(domainOrIp, o[0]);
+                        mainHandler.post(() -> {
+                            toast(domainOrIp + " 已更新规则");
+                            showAppConnectionsDetail(appLabel, pkg, backShowSystem);
+                        });
                     } catch (Exception e) {
-                        mainHandler.post(() -> showTextDialog("救活失败", e.getMessage()));
+                        mainHandler.post(() -> showTextDialog("规则应用失败", e.getMessage()));
                     }
                 });
             }));
         }
-        LinearLayout actions = makeActionRow(makeDialogBtn("取消", false, v -> holder[0].dismiss()));
-        holder[0] = showModernDialog("一键救活 · " + appLabel, domain, body, actions);
+
+        if (connId != null && !connId.isEmpty()) {
+            body.addView(makeOptionRow("掐断此连接", "立即断开当前活跃会话", v -> {
+                holder[0].dismiss();
+                ioPool.execute(() -> {
+                    boolean ok = ClashApiClient.closeConnection(connId);
+                    mainHandler.post(() -> {
+                        toast(ok ? "已掐断该连接" : "连接已结束");
+                        showAppConnectionsDetail(appLabel, pkg, backShowSystem);
+                    });
+                });
+            }));
+        }
+
+        LinearLayout actions = makeActionRow(makeDialogBtn("返回", false, v -> {
+            holder[0].dismiss();
+            showAppConnectionsDetail(appLabel, pkg, backShowSystem);
+        }));
+        holder[0] = showModernDialog("请求操作 · " + domainOrIp, destination, body, actions);
     }
 
-    private void showSingleAppTraceDialog(String appLabel, String pkgOrProc) {
-        toast("正在读取实时域名透视...");
-        ioPool.execute(() -> {
-            List<ClashApiClient.TraceEventItem> events = ClashApiClient.fetchAppTrace(pkgOrProc, false, 80);
-            mainHandler.post(() -> {
-                final AlertDialog[] holder = new AlertDialog[1];
-                LinearLayout body = new LinearLayout(this);
-                body.setOrientation(LinearLayout.VERTICAL);
-                ScrollView sv = new ScrollView(this);
-                sv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(330)));
-                LinearLayout list = new LinearLayout(this);
-                list.setOrientation(LinearLayout.VERTICAL);
-                if (events.isEmpty()) {
-                    TextView empty = new TextView(this);
-                    empty.setText("最近暂无该应用的网络请求记录。打开该应用操作几秒后再查看即可。");
-                    empty.setTextColor(0xFF64748B);
-                    empty.setPadding(dp(4), dp(12), dp(4), dp(12));
-                    list.addView(empty);
-                } else {
-                    for (ClashApiClient.TraceEventItem ev : events) {
-                        String tag = ev.blocked ? "[已拦截]" : "[" + ev.outbound + "]";
-                        list.addView(makeOptionRow(ev.domain + "  " + tag,
-                                ev.network.toUpperCase(Locale.US) + " -> " + ev.destination + " · " + ev.rule,
-                                v -> {
-                                    holder[0].dismiss();
-                                    showRescueDomainDialog(ev.domain, appLabel);
-                                }));
-                    }
-                }
-                sv.addView(list);
-                body.addView(sv);
-                LinearLayout actions = makeActionRow(makeDialogBtn("关闭", true, v -> holder[0].dismiss()));
-                holder[0] = showModernDialog("域名透视 · " + appLabel, "免证书内核级实时抓流（点击域名可改分流）", body, actions);
-            });
-        });
+    private static final class AppEntry {
+        String label;
+        String pkg;
+        String rule;
+        boolean isSystem;
     }
 
     private void showNodePinPicker(String title, String key, boolean isHotspot) {
@@ -2169,13 +2084,12 @@ public class MainActivity extends Activity {
         holder[0] = showModernDialog("专属节点 · " + title, "点击节点指定，再次点击已指定节点即可取消", body, actions);
     }
 
-    private void showSingleAppRulePicker(String appLabel, String pkg) {
+    private void showSingleAppRulePicker(String appLabel, String pkg, boolean backShowSystem) {
         final AlertDialog[] holder = new AlertDialog[1];
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         String[][] opts = {
-                {"default", "跟随全局规则", "移除该应用的单独指定"},
-                {"总模式", "强制走代理", "该应用所有流量走当前代理模式"},
+                {"default", "跟随全局规则", "按内置规则与主节点自动分流"},
                 {"direct", "强制直连", "绕过代理直接联网，防止银行或国内应用风控"},
                 {"block", "禁止联网", "在内核层直接阻断该应用一切联网"}
         };
@@ -2185,17 +2099,15 @@ public class MainActivity extends Activity {
                 toast("正在更新 " + appLabel + " 规则...");
                 ioPool.execute(() -> {
                     try {
-                        if ("default".equals(o[0]) || "direct".equals(o[0]) || "block".equals(o[0])) {
-                            Map<String, String> pins = loadExtMap("app_pins");
-                            if (pins.remove(pkg) != null) {
-                                saveExtMap("app_pins", pins);
-                                ClashApiClient.setAppPins(pins);
-                            }
+                        Map<String, String> pins = loadExtMap("app_pins");
+                        if (pins.remove(pkg) != null) {
+                            saveExtMap("app_pins", pins);
+                            ClashApiClient.setAppPins(pins);
                         }
                         KiteCoreClient.setAppRule(pkg, o[0]);
                         mainHandler.post(() -> {
                             toast(appLabel + " 规则已热重载生效");
-                            showAppCenterDialog(0);
+                            showAppNetworkDialog(backShowSystem);
                         });
                     } catch (Exception e) {
                         mainHandler.post(() -> showTextDialog("应用规则重载未通过", e.getMessage()));
@@ -2209,7 +2121,16 @@ public class MainActivity extends Activity {
             showNodePinPicker(appLabel, pkg, false);
         }));
 
-        LinearLayout actions = makeActionRow(makeDialogBtn("取消", false, v -> holder[0].dismiss()));
+        LinearLayout actions = makeActionRow(
+                makeDialogBtn("返回", false, v -> {
+                    holder[0].dismiss();
+                    showAppNetworkDialog(backShowSystem);
+                }),
+                makeDialogBtn("查看连接", true, v -> {
+                    holder[0].dismiss();
+                    showAppConnectionsDetail(appLabel, pkg, backShowSystem);
+                })
+        );
         holder[0] = showModernDialog(appLabel, pkg, body, actions);
     }
 

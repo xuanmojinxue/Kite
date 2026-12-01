@@ -350,6 +350,8 @@ public final class ClashApiClient {
         public String rule = "";
         public String proxy = "";
         public String category = "proxy"; // proxy | direct | block
+        public String network = "tcp";
+        public String destination = "";
         public long upload = 0;
         public long download = 0;
     }
@@ -693,8 +695,12 @@ public final class ClashApiClient {
                 JSONObject meta = c.optJSONObject("metadata");
                 if (meta != null) {
                     item.host = meta.optString("host", "");
-                    if (item.host.isEmpty()) item.host = meta.optString("destinationIP", "");
+                    String dip = meta.optString("destinationIP", "");
+                    String dport = meta.optString("destinationPort", "");
+                    item.destination = dip + (dport.isEmpty() ? "" : (":" + dport));
+                    if (item.host.isEmpty()) item.host = dip;
                     item.process = meta.optString("process", "");
+                    item.network = meta.optString("network", "tcp");
                 }
                 item.rule = c.optString("rule", "");
                 JSONArray chains = c.optJSONArray("chains");
