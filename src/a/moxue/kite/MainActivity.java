@@ -130,9 +130,6 @@ public class MainActivity extends Activity {
         });
         runStartupEnvCheckAndRefresh();
         registerMobileWatchers();
-        if (extPrefs().getBoolean("dual_wan", false)) {
-            applyDualWanWatcher(true);
-        }
     }
 
     @Override
@@ -272,8 +269,7 @@ public class MainActivity extends Activity {
             ClashApiClient.setAppPins(loadExtMap("app_pins"));
             ClashApiClient.setHotspotPins(loadExtMap("hotspot_pins"));
             ClashApiClient.setForegroundState(getPackageName(), loadExtList("fg_restricted"));
-            ClashApiClient.setPortCloak(extPrefs().getBoolean("port_cloak", true));
-            pushDualWanToCore();
+            ClashApiClient.setPortCloak(true);
         });
     }
 
@@ -1036,14 +1032,11 @@ public class MainActivity extends Activity {
             try {
                 List<ClashApiClient.RuleGroup> groups = ClashApiClient.fetchRuleGroups();
                 ClashApiClient.RuleGroup adGroup = null;
-                ClashApiClient.RuleGroup rtcGroup = null;
                 for (ClashApiClient.RuleGroup g : groups) {
                     if ("广告拦截".equals(g.name)) adGroup = g;
-                    else if ("WebRTC".equals(g.name)) rtcGroup = g;
                 }
                 final boolean[] state = {
-                        adGroup != null && "block".equalsIgnoreCase(adGroup.now),
-                        rtcGroup != null && "block".equalsIgnoreCase(rtcGroup.now)
+                        adGroup != null && "block".equalsIgnoreCase(adGroup.now)
                 };
                 mainHandler.post(() -> {
                     final AlertDialog[] holder = new AlertDialog[1];
@@ -1051,13 +1044,11 @@ public class MainActivity extends Activity {
                     body.setOrientation(LinearLayout.VERTICAL);
                     body.addView(makeSwitchRow("广告拦截", "过滤常见广告域名与 HttpDNS 劫持", state[0],
                             checked -> state[0] = checked));
-                    body.addView(makeSwitchRow("WebRTC 防真实 IP 泄露", "拦截 STUN/ICE 探测，建议始终开启", state[1],
-                            checked -> state[1] = checked));
                     body.addView(makeOptionRow("自定义域名分流", "指定域名强制直连、走代理、拦截或测分流", v -> {
                         holder[0].dismiss();
                         showCustomRulesDialog();
                     }));
-                    body.addView(makeOptionRow("应用分流与防火墙", "按已安装应用设置强制代理、直连或禁止联网", v -> {
+                    body.addView(makeOptionRow("应用网络中心", "应用分流 · 专属节点 · 偷跑排行 · 域名透视", v -> {
                         holder[0].dismiss();
                         showAppRulesDialog();
                     }));
@@ -1069,7 +1060,7 @@ public class MainActivity extends Activity {
                                 ioPool.execute(() -> {
                                     try {
                                         ClashApiClient.selectGroupTarget("广告拦截", state[0] ? "block" : "direct");
-                                        ClashApiClient.selectGroupTarget("WebRTC", state[1] ? "block" : "direct");
+                                        ClashApiClient.selectGroupTarget("WebRTC", "block");
                                         mainHandler.post(() -> toast("规则已更新"));
                                     } catch (Exception e) {
                                         mainHandler.post(() -> toast("设置失败: " + e.getMessage()));
@@ -1077,7 +1068,7 @@ public class MainActivity extends Activity {
                                 });
                             })
                     );
-                    holder[0] = showModernDialog("内置规则", "国内直连与国外代理已内置生效", body, actions);
+                    holder[0] = showModernDialog("内置规则", "国内直连、国外代理与防泄露已默认开启", body, actions);
                 });
             } catch (Exception e) {
                 mainHandler.post(() -> toast("读取规则失败: " + e.getMessage()));
@@ -1433,40 +1424,23 @@ public class MainActivity extends Activity {
         ioPool.execute(() -> {
             KiteCoreClient.ShareSettings cur = KiteCoreClient.getShareSettings();
             String footer = ClashApiClient.fetchKiteFooterLine();
-            boolean curDualWan = extPrefs().getBoolean("dual_wan", false);
-            boolean curCloak = extPrefs().getBoolean("port_cloak", true);
             mainHandler.post(() -> {
                 String addr = (cur.wifiIp.isEmpty() ? "未连 WiFi" : cur.wifiIp) + ":" + cur.lanPort;
-                final boolean[] state = {cur.hotspotEnabled, cur.lanProxyEnabled, curDualWan, curCloak};
+                final boolean[] state = {cur.hotspotEnabled, cur.lanProxyEnabled};
                 final AlertDialog[] holder = new AlertDialog[1];
 
                 LinearLayout body = new LinearLayout(this);
                 body.setOrientation(LinearLayout.VERTICAL);
-                body.addView(makeSwitchRow("Wi-Fi + 5G 双网并发融合", "保活 5G 网卡做假死 0.2s 逃生与高优应用分轨", state[2],
-                        c -> state[2] = c));
-                body.addView(makeSwitchRow("物理端口隐身防扫描", "拦截非本软件 UID 扫描 9090 端口并回传 RST", state[3],
-                        c -> state[3] = c));
-                body.addView(makeSwitchRow("热点透明代理（随身软路由）", "连我手机热点的设备自动由 eBPF 硬件级转发", state[0],
+                body.addView(makeSwitchRow("热点代理", "连我手机热点的设备自动走代理（无需设置）", state[0],
                         c -> state[0] = c));
-                body.addView(makeSwitchRow("局域网 HTTP 代理", "地址: " + addr, state[1],
+                if (cur.hotspotEnabled) {
+                    body.addView(makeOptionRow("查看连入热点的设备", "可为每台设备单独指定节点或直连", v -> {
+                        holder[0].dismiss();
+                        showHotspotClientsDialog();
+                    }));
+                }
+                body.addView(makeSwitchRow("局域网代理", "需在电脑/其他设备手动填代理 " + addr, state[1],
                         c -> state[1] = c));
-
-                body.addView(makeOptionRow("热点连入设备管控", "查看连入热点的设备并单独指定节点或直连", v -> {
-                    holder[0].dismiss();
-                    showHotspotClientsDialog();
-                }));
-                body.addView(makeOptionRow("刷新 DNS 缓存", "清空本地直连与代理解析缓存", v -> {
-                    ioPool.execute(() -> {
-                        boolean ok = ClashApiClient.flushDnsCache();
-                        mainHandler.post(() -> toast(ok ? "DNS 缓存已刷新" : "刷新失败(请确认内核运行中)"));
-                    });
-                }));
-                body.addView(makeOptionRow("清理全部旧连接", "主动断开当前残留连接并释放缓冲", v -> {
-                    ioPool.execute(() -> {
-                        ClashApiClient.closeAllConnections();
-                        mainHandler.post(() -> toast("已清理全部连接"));
-                    });
-                }));
 
                 TextView tvFoot = new TextView(this);
                 tvFoot.setText(footer);
@@ -1480,16 +1454,16 @@ public class MainActivity extends Activity {
                         makeDialogBtn("保存并生效", true, v -> {
                             holder[0].dismiss();
                             toast("正在应用设置...");
-                            extPrefs().edit()
-                                    .putBoolean("dual_wan", state[2])
-                                    .putBoolean("port_cloak", state[3])
-                                    .apply();
-                            applyDualWanWatcher(state[2]);
+                            boolean openClients = state[0];
                             ioPool.execute(() -> {
-                                ClashApiClient.setPortCloak(state[3]);
                                 try {
                                     KiteCoreClient.setShareSettings(state[0], state[1]);
-                                    mainHandler.post(() -> toast("设置已生效"));
+                                    mainHandler.post(() -> {
+                                        toast("设置已生效");
+                                        if (openClients) {
+                                            showHotspotClientsDialog();
+                                        }
+                                    });
                                     refreshStateAsync(true, true);
                                 } catch (Exception e) {
                                     mainHandler.post(() -> toast("共享设置失败(需授 Root): " + e.getMessage()));
@@ -1497,7 +1471,7 @@ public class MainActivity extends Activity {
                             });
                         })
                 );
-                holder[0] = showModernDialog("设置与维护", "双网并发 · 端口隐身 · 随身软路由", body, actions);
+                holder[0] = showModernDialog("设置与维护", "热点透明转发与局域网代理", body, actions);
             });
         });
     }
@@ -1713,7 +1687,6 @@ public class MainActivity extends Activity {
                             badge.append("跟随全局");
                         }
                         if (fgRestricted.contains(e.pkg)) badge.append(" · 后台断网");
-                        if (cellApps.contains(e.pkg)) badge.append(" · 5G通道");
                         list.addView(makeOptionRow(e.label + "  " + badge, e.pkg, v -> {
                             holder[0].dismiss();
                             showSingleAppRulePicker(e.label, e.pkg);
@@ -1930,19 +1903,6 @@ public class MainActivity extends Activity {
                     saveExtList("fg_restricted", updated);
                     ioPool.execute(() -> ClashApiClient.setForegroundState(getPackageName(), updated));
                     toast(updated.contains(pkg) ? (appLabel + " 已开启切后台自动断网") : (appLabel + " 已取消后台断网"));
-                }));
-
-        List<String> cellApps = loadExtList("dual_wan_apps");
-        boolean isCell = cellApps.contains(pkg);
-        body.addView(makeOptionRow(isCell ? "取消「强制走 5G 通道」" : "双网并发：强制该应用走 5G 网卡",
-                "需在设置中开启「Wi-Fi + 5G 双网并发融合」", v -> {
-                    holder[0].dismiss();
-                    List<String> updated = loadExtList("dual_wan_apps");
-                    if (updated.contains(pkg)) updated.remove(pkg);
-                    else updated.add(pkg);
-                    saveExtList("dual_wan_apps", updated);
-                    ioPool.execute(this::pushDualWanToCore);
-                    toast(updated.contains(pkg) ? (appLabel + " 已指派走 5G 物理网卡") : (appLabel + " 已恢复默认网卡"));
                 }));
 
         body.addView(makeOptionRow("实时域名透视（免证书抓流）", "查看该应用最近连接的所有域名、IP与规则", v -> {

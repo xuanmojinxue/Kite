@@ -436,11 +436,8 @@ public final class ClashApiClient {
             long rssMb = obj.optLong("rss_bytes", 0) / (1024 * 1024);
             long upSec = obj.optLong("uptime_sec", 0);
             String pwr = "sleep".equals(obj.optString("power_mode", "active")) ? "息屏省电" : "活跃";
-            long ebpfMb = obj.optLong("ebpf_direct_bytes", 0) / (1024 * 1024);
-            boolean cloak = obj.optBoolean("port_cloak", true);
             String upStr = upSec >= 3600 ? ((upSec / 3600) + "h" + ((upSec % 3600) / 60) + "m") : ((upSec / 60) + "m");
-            return ver + " · 内存 " + rssMb + " MB · 运行 " + upStr + " · " + pwr
-                    + "\n⚡ eBPF 硬直通 " + ebpfMb + " MB" + (cloak ? " · 端口隐身已开启" : "");
+            return ver + " · 内存 " + rssMb + " MB · 运行 " + upStr + " · " + pwr;
         } catch (Exception e) {
             return "KiteCore 未运行";
         }
