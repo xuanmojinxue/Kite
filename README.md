@@ -38,7 +38,7 @@ python3 build.py
 
 ## 内核与致谢
 
-- **内核仓库**：[xuanmojinxue/honk-android](https://github.com/xuanmojinxue/honk-android)（移动端定制 `KiteCore`）
+- **内核仓库**：[xuanmojinxue/KiteCore](https://github.com/xuanmojinxue/KiteCore)（移动端定制 `KiteCore`）
 - **规则仓库**：[xuanmojinxue/kite-rules-dat](https://github.com/xuanmojinxue/kite-rules-dat)（每日自动构建）
 - **上游基线**：[Wcoom/honk](https://github.com/Wcoom/honk) · [Glassyiris/honk](https://github.com/Glassyiris/honk) · [daeuniverse/dae](https://github.com/daeuniverse/dae)
 - **Root 框架**：[tiann/KernelSU](https://github.com/tiann/KernelSU) · [topjohnwu/Magisk](https://github.com/topjohnwu/Magisk)
