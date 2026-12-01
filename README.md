@@ -10,7 +10,7 @@
 
 - **CPU 架构**：`arm64-v8a`（`aarch64`）
 - **Root 权限**：已刷入 **KernelSU**（推荐）或 **Magisk**，并在授权管理中允许 **Kite** 获取 Root 权限
-- **系统内核**：Linux 内核需支持 **eBPF**、**TC（Traffic Control）** 与 **TPROXY**（Android 11+ / GKI 5.4+ 设备通常默认开启）
+- **系统内核**：Linux 内核需为 **6.1+**（GKI 6.1+ 自动走 Netlink `clsact` 回退，**6.6+** 启用原生 TCX），并开启 `eBPF`、`TC` 与 `TPROXY` 支持（已在 Android 15 · `6.6.118` 真机验证）
 - **首次初始化**：安装 [Kite-v0.4.0.apk](https://github.com/xuanmojinxue/Kite/releases/tag/v0.4.0) 后打开，授予 Root 权限并点击首页卡片一键释放内置核心与开机守护模块，随后在顶部 `+` 导入订阅或节点即可连接
 
 ---
