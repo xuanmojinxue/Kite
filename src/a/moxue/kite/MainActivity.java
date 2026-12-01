@@ -17,6 +17,7 @@ import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
+import android.net.Uri;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -1320,6 +1321,16 @@ public class MainActivity extends Activity {
                         v -> {
                             holder[0].dismiss();
                             showCustomRulesDialog();
+                        }));
+                body.addView(makeOptionRow(
+                        "官方频道",
+                        "t.me/moxue_kite · 点击跳转加入 Telegram 频道",
+                        v -> {
+                            try {
+                                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/moxue_kite")));
+                            } catch (Exception e) {
+                                toast("未找到可打开链接的应用");
+                            }
                         }));
 
                 TextView tvFoot = new TextView(this);
