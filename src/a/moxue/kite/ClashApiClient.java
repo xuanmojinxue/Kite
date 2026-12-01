@@ -23,7 +23,36 @@ public final class ClashApiClient {
         public String name;
         public String type;
         public int delayMs = -1; // -1 = untested, 0 = timeout/error, >0 = ms
+        public int score = 100;
         public boolean selected;
+    }
+
+    public static final class AppStatItem {
+        public String process;
+        public long proxyUp;
+        public long proxyDown;
+        public long directUp;
+        public long directDown;
+        public long connCount;
+        public long blockCount;
+    }
+
+    public static final class TraceEventItem {
+        public long tsMs;
+        public String process;
+        public String domain;
+        public String destination;
+        public String network;
+        public String outbound;
+        public String rule;
+        public boolean blocked;
+    }
+
+    public static final class HotspotClientItem {
+        public String ip;
+        public String mac;
+        public String iface;
+        public boolean reachable;
     }
 
     public static final class RuleGroup {
@@ -407,10 +436,233 @@ public final class ClashApiClient {
             long rssMb = obj.optLong("rss_bytes", 0) / (1024 * 1024);
             long upSec = obj.optLong("uptime_sec", 0);
             String pwr = "sleep".equals(obj.optString("power_mode", "active")) ? "息屏省电" : "活跃";
+            long ebpfMb = obj.optLong("ebpf_direct_bytes", 0) / (1024 * 1024);
+            boolean cloak = obj.optBoolean("port_cloak", true);
             String upStr = upSec >= 3600 ? ((upSec / 3600) + "h" + ((upSec % 3600) / 60) + "m") : ((upSec / 60) + "m");
-            return ver + " · 内存 " + rssMb + " MB · 运行 " + upStr + " · " + pwr;
+            return ver + " · 内存 " + rssMb + " MB · 运行 " + upStr + " · " + pwr
+                    + "\n⚡ eBPF 硬直通 " + ebpfMb + " MB" + (cloak ? " · 端口隐身已开启" : "");
         } catch (Exception e) {
             return "KiteCore 未运行";
+        }
+    }
+
+    public static Map<String, Integer> fetchNodeScores() {
+        Map<String, Integer> map = new java.util.HashMap<>();
+        try {
+            String body = request("GET", BASE + "/kite/node-scores", null, 2000);
+            JSONObject scores = new JSONObject(body).optJSONObject("scores");
+            if (scores != null) {
+                Iterator<String> it = scores.keys();
+                while (it.hasNext()) {
+                    String name = it.next();
+                    JSONObject item = scores.optJSONObject(name);
+                    if (item != null) {
+                        map.put(name, item.optInt("score", 100));
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return map;
+    }
+
+    public static List<AppStatItem> fetchAppStats() {
+        List<AppStatItem> list = new ArrayList<>();
+        try {
+            String body = request("GET", BASE + "/kite/app-stats", null, 3000);
+            JSONArray arr = new JSONObject(body).optJSONArray("apps");
+            if (arr == null) return list;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                AppStatItem item = new AppStatItem();
+                item.process = o.optString("process", "");
+                item.proxyUp = o.optLong("proxy_up", 0);
+                item.proxyDown = o.optLong("proxy_down", 0);
+                item.directUp = o.optLong("direct_up", 0);
+                item.directDown = o.optLong("direct_down", 0);
+                item.connCount = o.optLong("conn_count", 0);
+                item.blockCount = o.optLong("block_count", 0);
+                list.add(item);
+            }
+        } catch (Exception ignored) {
+        }
+        return list;
+    }
+
+    public static List<TraceEventItem> fetchAppTrace(String process, boolean onlyBlocked, int limit) {
+        List<TraceEventItem> list = new ArrayList<>();
+        try {
+            String url = BASE + "/kite/app-trace?limit=" + limit
+                    + "&only_blocked=" + onlyBlocked
+                    + (process != null && !process.isEmpty() ? "&process=" + encode(process) : "");
+            String body = request("GET", url, null, 3000);
+            JSONArray arr = new JSONObject(body).optJSONArray("events");
+            if (arr == null) return list;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                TraceEventItem item = new TraceEventItem();
+                item.tsMs = o.optLong("ts_ms", 0);
+                item.process = o.optString("process", "");
+                item.domain = o.optString("domain", "");
+                item.destination = o.optString("destination", "");
+                item.network = o.optString("network", "");
+                item.outbound = o.optString("outbound", "");
+                item.rule = o.optString("rule", "");
+                item.blocked = o.optBoolean("blocked", false);
+                list.add(item);
+            }
+        } catch (Exception ignored) {
+        }
+        return list;
+    }
+
+    public static String inspectNodeReport(String nodeName) {
+        try {
+            String body = request("GET", BASE + "/kite/node-inspect?name=" + encode(nodeName), null, 22000);
+            JSONObject o = new JSONObject(body);
+            StringBuilder sb = new StringBuilder();
+            sb.append("节点: ").append(o.optString("node", nodeName)).append("\n");
+            sb.append("入口 IP: ").append(o.optString("server_ip", "-")).append("\n\n");
+
+            sb.append("【跳 Ping 与稳定度（8连测）】\n");
+            sb.append("平均: ").append(o.optLong("avg_ms", 0)).append(" ms")
+              .append("  (最小 ").append(o.optLong("min_ms", 0))
+              .append(" / 最大 ").append(o.optLong("max_ms", 0)).append(" ms)\n");
+            sb.append("抖动 (Jitter): ").append(o.optLong("jitter_ms", 0)).append(" ms")
+              .append("  ·  丢包率: ").append(o.optInt("loss_pct", 0)).append("%\n\n");
+
+            sb.append("【真实落地与 AI 解锁】\n");
+            String egIp = o.optString("egress_ip", "");
+            String egCountry = o.optString("egress_country", "");
+            String egColo = o.optString("egress_colo", "");
+            String egIsp = o.optString("egress_isp", "");
+            sb.append("落地 IP: ").append(egIp.isEmpty() ? "探测失败" : egIp);
+            if (!egCountry.isEmpty()) sb.append(" (").append(egCountry).append(")");
+            if (!egColo.isEmpty()) sb.append(" [").append(egColo).append("]");
+            sb.append("\n");
+            if (!egIsp.isEmpty()) {
+                String attr = o.has("is_hosting") ? (o.optBoolean("is_hosting") ? "机房线路" : "原生/家宽") : "";
+                sb.append("运营商: ").append(egIsp).append(attr.isEmpty() ? "" : (" · " + attr)).append("\n");
+            }
+            sb.append("ChatGPT: ").append(o.optString("chatgpt", "-"))
+              .append("  ·  Claude: ").append(o.optString("claude", "-"))
+              .append("  ·  Gemini: ").append(o.optString("gemini", "-")).append("\n\n");
+
+            JSONArray hops = o.optJSONArray("hops");
+            sb.append("【去程路由追踪（手机 → 节点）】\n");
+            if (hops == null || hops.length() == 0) {
+                sb.append("未能获取路由跳点（可能为域名动态入口或网关限制）\n");
+            } else {
+                for (int i = 0; i < hops.length(); i++) {
+                    JSONObject h = hops.optJSONObject(i);
+                    if (h == null) continue;
+                    int ttl = h.optInt("ttl", i + 1);
+                    String ip = h.optString("ip", "*");
+                    long rtt = h.optLong("rtt_ms", 0);
+                    String loc = h.optString("location", "");
+                    String asn = h.optString("asn", "");
+                    sb.append(ttl).append(". ").append(ip);
+                    if (!"*".equals(ip)) {
+                        sb.append("  ").append(rtt).append("ms");
+                        if (!loc.isEmpty() || !asn.isEmpty()) {
+                            sb.append("  [").append(loc).append(!asn.isEmpty() ? (" · " + asn) : "").append("]");
+                        }
+                    }
+                    sb.append("\n");
+                }
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return "深度体检失败: " + e.getMessage();
+        }
+    }
+
+    public static void setAppPins(Map<String, String> pins) {
+        try {
+            JSONObject obj = new JSONObject();
+            if (pins != null) {
+                for (Map.Entry<String, String> e : pins.entrySet()) {
+                    obj.put(e.getKey(), e.getValue());
+                }
+            }
+            request("POST", BASE + "/kite/app-pins", obj.toString(), 2500);
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static void setHotspotPins(Map<String, String> pins) {
+        try {
+            JSONObject obj = new JSONObject();
+            if (pins != null) {
+                for (Map.Entry<String, String> e : pins.entrySet()) {
+                    obj.put(e.getKey(), e.getValue());
+                }
+            }
+            request("POST", BASE + "/kite/hotspot-pins", obj.toString(), 2500);
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static List<HotspotClientItem> fetchHotspotClients() {
+        List<HotspotClientItem> list = new ArrayList<>();
+        try {
+            String body = request("GET", BASE + "/kite/hotspot-clients", null, 2500);
+            JSONArray arr = new JSONObject(body).optJSONArray("clients");
+            if (arr == null) return list;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                HotspotClientItem c = new HotspotClientItem();
+                c.ip = o.optString("ip", "");
+                c.mac = o.optString("mac", "");
+                c.iface = o.optString("iface", "");
+                c.reachable = o.optBoolean("reachable", false);
+                list.add(c);
+            }
+        } catch (Exception ignored) {
+        }
+        return list;
+    }
+
+    public static void setDualWan(boolean enabled, String wifiIface, String cellIface, List<String> cellApps, boolean failover) {
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("enabled", enabled);
+            obj.put("wifi_iface", wifiIface == null ? "" : wifiIface);
+            obj.put("cell_iface", cellIface == null ? "" : cellIface);
+            JSONArray arr = new JSONArray();
+            if (cellApps != null) {
+                for (String s : cellApps) arr.put(s);
+            }
+            obj.put("cell_apps", arr);
+            obj.put("failover_on_stall", failover);
+            request("POST", BASE + "/kite/dual-wan", obj.toString(), 2500);
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static void setForegroundState(String fgPkg, List<String> restricted) {
+        try {
+            JSONObject obj = new JSONObject();
+            if (fgPkg != null) obj.put("foreground", fgPkg);
+            if (restricted != null) {
+                JSONArray arr = new JSONArray();
+                for (String s : restricted) arr.put(s);
+                obj.put("restricted", arr);
+            }
+            request("POST", BASE + "/kite/foreground", obj.toString(), 2000);
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static boolean setPortCloak(boolean enabled) {
+        try {
+            request("POST", BASE + "/kite/cloak", "{\"enabled\":" + enabled + "}", 2500);
+            return true;
+        } catch (Exception e) {
+            return false;
         }
     }
 
