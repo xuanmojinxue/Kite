@@ -19,6 +19,7 @@ import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
@@ -270,8 +271,12 @@ public class MainActivity extends Activity {
         ioPool.execute(() -> {
             ClashApiClient.setAppPins(loadExtMap("app_pins"));
             ClashApiClient.setHotspotPins(loadExtMap("hotspot_pins"));
-            ClashApiClient.setForegroundState(getPackageName(), loadExtList("fg_restricted"));
             ClashApiClient.setPortCloak(true);
+            try {
+                ClashApiClient.selectGroupTarget("广告拦截", "block");
+                ClashApiClient.selectGroupTarget("WebRTC", "block");
+            } catch (Exception ignored) {
+            }
         });
     }
 
@@ -419,10 +424,10 @@ public class MainActivity extends Activity {
 
         toolbarView.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        toolbarView.addView(makeIconBtn(R.drawable.ic_bolt, "全部测速", v -> testAllDelays()));
-        toolbarView.addView(makeIconBtn(R.drawable.ic_tune, "规则开关", v -> showRulesDialog()));
-        toolbarView.addView(makeIconBtn(R.drawable.ic_add, "添加订阅或节点", v -> showImportChoiceDialog()));
-        toolbarView.addView(makeIconBtn(R.drawable.ic_more_vert, "更多", this::showOverflowMenu));
+        toolbarView.addView(makeIconBtn(R.drawable.ic_bolt, "节点测速", v -> testAllDelays()));
+        toolbarView.addView(makeIconBtn(R.drawable.ic_apps, "应用网络", v -> showAppNetworkDialog(false)));
+        toolbarView.addView(makeIconBtn(R.drawable.ic_add, "订阅与导入", v -> showImportAndSubDialog(readClipboardText())));
+        toolbarView.addView(makeIconBtn(R.drawable.ic_tune, "设置", v -> showShareSettingsDialog()));
 
         column.addView(toolbarView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -458,7 +463,7 @@ public class MainActivity extends Activity {
         bottomBarView.addView(statusTitleView);
 
         statusSubView = new TextView(this);
-        statusSubView.setText("点击右下角纸飞机启动");
+        statusSubView.setText("点击右下角按钮连接");
         statusSubView.setTextColor(0xFF94A3B8);
         statusSubView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         statusSubView.setFontFeatureSettings("tnum");
@@ -597,13 +602,13 @@ public class MainActivity extends Activity {
                 } else {
                     statusTitleView.setText("○ 未连接");
                     if (!envChecked) {
-                        statusSubView.setText("正在自检 Root 与 eBPF 环境...");
+                        statusSubView.setText("正在自检运行环境...");
                     } else if (!lastEnv.rootGranted) {
-                        statusSubView.setText("未获取 Root 权限，点击此处自检");
+                        statusSubView.setText("未获取 Root 权限，点击此处重试");
                     } else if (!lastEnv.deployed) {
-                        statusSubView.setText("内核尚未部署，点击上方卡片一键安装");
+                        statusSubView.setText("尚未初始化，点击上方卡片一键部署");
                     } else {
-                        statusSubView.setText("点击右下角纸飞机启动 eBPF");
+                        statusSubView.setText("点击右下角按钮连接");
                     }
                 }
                 if (rebuildList || listContainer.getChildCount() == 0 || (st.running && !finalSnap.nodes.isEmpty())) {
@@ -626,7 +631,7 @@ public class MainActivity extends Activity {
             card.setPadding(dp(16), dp(16), dp(16), dp(16));
 
             TextView tv1 = new TextView(this);
-            tv1.setText(!lastEnv.rootGranted ? "需要 Root 权限" : (!lastEnv.deployed ? "首次使用：一键部署内核" : "eBPF 内核未运行"));
+            tv1.setText(!lastEnv.rootGranted ? "需要 Root 权限" : (!lastEnv.deployed ? "首次使用：一键初始化" : "代理未连接"));
             tv1.setTextColor(0xFF212121);
             tv1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
             tv1.setTypeface(Typeface.DEFAULT_BOLD);
@@ -634,14 +639,14 @@ public class MainActivity extends Activity {
 
             TextView tv2 = new TextView(this);
             StringBuilder msg = new StringBuilder("\n");
-            msg.append("• 环境检测: ").append(lastEnv.detail.isEmpty() ? "检测中..." : lastEnv.detail).append("\n");
+            msg.append("• 环境状态: ").append(lastEnv.detail.isEmpty() ? "检测中..." : lastEnv.detail).append("\n");
             if (!lastEnv.rootGranted) {
-                msg.append("• 请先在 KernelSU / Magisk 中授权 Kite Root 权限，然后点此卡片重新检测。");
+                msg.append("• 请先在 KernelSU / Magisk 中授权 Kite Root 权限，然后点此卡片重试。");
             } else if (!lastEnv.deployed) {
-                msg.append("• 点此卡片一键释放内置 KiteCore 核心、规则库与开机守护模块（无需任何外部文件）。");
+                msg.append("• 点此卡片一键释放内置核心与分流规则库。");
             } else {
-                msg.append("• 已就绪，点击右下角纸飞机启动代理\n• 当前订阅: ")
-                        .append(currentSubMasked.isEmpty() ? "未配置（点右上角 + 添加）" : currentSubMasked);
+                msg.append("• 已就绪，点击右下角按钮即可连接\n• 当前订阅: ")
+                        .append(currentSubMasked.isEmpty() ? "未配置（点击顶栏 + 导入）" : currentSubMasked);
             }
             tv2.setText(msg.toString());
             tv2.setTextColor(0xFF757575);
@@ -785,16 +790,16 @@ public class MainActivity extends Activity {
         tvProto.setBackground(protoBg);
         metaRow.addView(tvProto);
         Integer sc = nodeScoresMap.get(title);
-        if (sc != null && sc < 95) {
+        if (sc != null && sc < 60) {
             TextView tvScore = new TextView(this);
-            tvScore.setText("可用率 " + sc + "%");
+            tvScore.setText("连接不稳");
             tvScore.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
             tvScore.setTypeface(Typeface.DEFAULT_BOLD);
             tvScore.setPadding(dp(7), dp(2), dp(7), dp(2));
             GradientDrawable scBg = new GradientDrawable();
             scBg.setCornerRadius(dp(6));
-            scBg.setColor(sc < 60 ? 0xFFFEE2E2 : 0xFFFEF3C7);
-            tvScore.setTextColor(sc < 60 ? 0xFFB91C1C : 0xFFB45309);
+            scBg.setColor(0xFFFEE2E2);
+            tvScore.setTextColor(0xFFB91C1C);
             tvScore.setBackground(scBg);
             LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -848,12 +853,12 @@ public class MainActivity extends Activity {
         body.setOrientation(LinearLayout.VERTICAL);
         final AlertDialog[] holder = new AlertDialog[1];
 
-        body.addView(makeOptionRow("深度体检", "延迟抖动 + 下载带宽 + 去程路由 + 真实落地与 AI 解锁", v -> {
+        body.addView(makeOptionRow("节点检测", "延迟抖动 + 带宽测速 + 去程路由 + 落地与 AI 解锁", v -> {
             holder[0].dismiss();
-            toast("正在深度体检 " + nodeName + "，约需 5~10 秒...");
+            toast("正在检测 " + nodeName + "，约需 5~10 秒...");
             ioPool.execute(() -> {
                 String report = ClashApiClient.inspectNodeReport(nodeName);
-                mainHandler.post(() -> showTextDialog("深度体检 · " + nodeName, report));
+                mainHandler.post(() -> showTextDialog("节点检测 · " + nodeName, report));
             });
         }));
 
@@ -907,76 +912,69 @@ public class MainActivity extends Activity {
                 body.setOrientation(LinearLayout.VERTICAL);
                 final AlertDialog[] holder = new AlertDialog[1];
 
-                for (KiteCoreClient.CustomRule r : rules) {
-                    LinearLayout row = new LinearLayout(this);
-                    row.setOrientation(LinearLayout.HORIZONTAL);
-                    row.setGravity(Gravity.CENTER_VERTICAL);
-                    GradientDrawable rbg = new GradientDrawable();
-                    rbg.setColor(0xFFF8FAFC);
-                    rbg.setCornerRadius(dp(10));
-                    rbg.setStroke(dp(1), 0xFFE2E8F0);
-                    row.setBackground(rbg);
-                    row.setPadding(dp(12), dp(8), dp(8), dp(8));
-                    LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    rlp.bottomMargin = dp(8);
-                    row.setLayoutParams(rlp);
+                if (!rules.isEmpty()) {
+                    ScrollView sv = new ScrollView(this);
+                    sv.setLayoutParams(new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, Math.min(dp(220), dp(46) * rules.size() + dp(8))));
+                    LinearLayout list = new LinearLayout(this);
+                    list.setOrientation(LinearLayout.VERTICAL);
+                    for (KiteCoreClient.CustomRule r : rules) {
+                        LinearLayout row = new LinearLayout(this);
+                        row.setOrientation(LinearLayout.HORIZONTAL);
+                        row.setGravity(Gravity.CENTER_VERTICAL);
+                        GradientDrawable rbg = new GradientDrawable();
+                        rbg.setColor(0xFFF8FAFC);
+                        rbg.setCornerRadius(dp(10));
+                        rbg.setStroke(dp(1), 0xFFE2E8F0);
+                        row.setBackground(rbg);
+                        row.setPadding(dp(12), dp(8), dp(8), dp(8));
+                        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        rlp.bottomMargin = dp(8);
+                        row.setLayoutParams(rlp);
 
-                    TextView tv = new TextView(this);
-                    String tName = "direct".equals(r.target) ? "直连" : ("block".equals(r.target) ? "拦截" : "走代理");
-                    tv.setText(r.domain + "  →  " + tName);
-                    tv.setTextColor(0xFF0F172A);
-                    tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-                    row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                        TextView tv = new TextView(this);
+                        String tName = "direct".equals(r.target) ? "直连" : ("block".equals(r.target) ? "拦截" : "代理");
+                        tv.setText(r.domain + "  ·  " + tName);
+                        tv.setTextColor(0xFF0F172A);
+                        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                        row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-                    TextView delBtn = makeDialogBtn("删除", false, v -> {
-                        holder[0].dismiss();
-                        toast("正在删除规则...");
-                        ioPool.execute(() -> {
-                            try {
-                                KiteCoreClient.deleteCustomRule(r.domain);
-                                mainHandler.post(() -> toast("已删除 " + r.domain));
-                            } catch (Exception e) {
-                                mainHandler.post(() -> toast("删除失败: " + e.getMessage()));
-                            }
+                        TextView delBtn = makeDialogBtn("删除", false, v -> {
+                            holder[0].dismiss();
+                            ioPool.execute(() -> {
+                                try {
+                                    KiteCoreClient.deleteCustomRule(r.domain);
+                                    mainHandler.post(() -> {
+                                        toast("已删除 " + r.domain);
+                                        showCustomRulesDialog();
+                                    });
+                                } catch (Exception e) {
+                                    mainHandler.post(() -> toast("删除失败: " + e.getMessage()));
+                                }
+                            });
                         });
-                    });
-                    delBtn.setTextColor(0xFFB91C1C);
-                    row.addView(delBtn);
-                    body.addView(row);
+                        delBtn.setTextColor(0xFFB91C1C);
+                        row.addView(delBtn);
+                        list.addView(row);
+                    }
+                    sv.addView(list);
+                    body.addView(sv);
                 }
 
                 EditText domInput = makeRoundedInput("输入域名，如 openai.com 或 bilibili.com", "", false);
                 body.addView(domInput);
 
-                LinearLayout diagRow = new LinearLayout(this);
-                diagRow.setOrientation(LinearLayout.HORIZONTAL);
-                diagRow.setGravity(Gravity.END);
-                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                dlp.topMargin = dp(6);
-                diagRow.setLayoutParams(dlp);
-                TextView diagBtn = makeDialogBtn("诊断此域名命中规则", false, v -> {
-                    String d = domInput.getText().toString().trim();
-                    if (d.isEmpty()) {
-                        toast("请先输入要诊断的域名");
-                        return;
-                    }
-                    ioPool.execute(() -> {
-                        String res = ClashApiClient.testRoute(d);
-                        mainHandler.post(() -> showTextDialog("分流诊断 · " + d, res));
-                    });
-                });
-                diagRow.addView(diagBtn);
-                body.addView(diagRow);
-
                 LinearLayout actions = makeActionRow(
-                        makeDialogBtn("取消", false, v -> holder[0].dismiss()),
+                        makeDialogBtn("返回", false, v -> {
+                            holder[0].dismiss();
+                            showShareSettingsDialog();
+                        }),
                         makeDialogBtn("直连", false, v -> applyCustomRule(holder[0], domInput.getText().toString(), "direct")),
                         makeDialogBtn("拦截", false, v -> applyCustomRule(holder[0], domInput.getText().toString(), "block")),
-                        makeDialogBtn("走代理", true, v -> applyCustomRule(holder[0], domInput.getText().toString(), "总模式"))
+                        makeDialogBtn("代理", true, v -> applyCustomRule(holder[0], domInput.getText().toString(), "总模式"))
                 );
-                holder[0] = showModernDialog("自定义域名分流", "优先级高于内置规则；支持一键诊断分流命中", body, actions);
+                holder[0] = showModernDialog("域名规则", "指定域名走直连、代理或拦截，优先级高于默认规则", body, actions);
             });
         });
     }
@@ -987,62 +985,15 @@ public class MainActivity extends Activity {
             return;
         }
         dlg.dismiss();
-        toast("正在应用域名规则...");
         ioPool.execute(() -> {
             try {
                 KiteCoreClient.addCustomRule(domain, target);
-                mainHandler.post(() -> toast("规则已热重载生效"));
-            } catch (Exception e) {
-                mainHandler.post(() -> showTextDialog("规则热重载未通过", e.getMessage()));
-            }
-        });
-    }
-
-    private void showRulesDialog() {
-        if (!isRunning) {
-            toast("请先启动内核");
-            return;
-        }
-        ioPool.execute(() -> {
-            try {
-                List<ClashApiClient.RuleGroup> groups = ClashApiClient.fetchRuleGroups();
-                ClashApiClient.RuleGroup adGroup = null;
-                for (ClashApiClient.RuleGroup g : groups) {
-                    if ("广告拦截".equals(g.name)) adGroup = g;
-                }
-                final boolean[] state = {
-                        adGroup != null && "block".equalsIgnoreCase(adGroup.now)
-                };
                 mainHandler.post(() -> {
-                    final AlertDialog[] holder = new AlertDialog[1];
-                    LinearLayout body = new LinearLayout(this);
-                    body.setOrientation(LinearLayout.VERTICAL);
-                    body.addView(makeSwitchRow("广告拦截", "过滤常见广告域名与 HttpDNS 劫持", state[0],
-                            checked -> state[0] = checked));
-                    body.addView(makeOptionRow("自定义域名分流", "指定域名强制直连、走代理、拦截或测分流", v -> {
-                        holder[0].dismiss();
-                        showCustomRulesDialog();
-                    }));
-
-                    LinearLayout actions = makeActionRow(
-                            makeDialogBtn("取消", false, v -> holder[0].dismiss()),
-                            makeDialogBtn("保存", true, v -> {
-                                holder[0].dismiss();
-                                ioPool.execute(() -> {
-                                    try {
-                                        ClashApiClient.selectGroupTarget("广告拦截", state[0] ? "block" : "direct");
-                                        ClashApiClient.selectGroupTarget("WebRTC", "block");
-                                        mainHandler.post(() -> toast("规则已更新"));
-                                    } catch (Exception e) {
-                                        mainHandler.post(() -> toast("设置失败: " + e.getMessage()));
-                                    }
-                                });
-                            })
-                    );
-                    holder[0] = showModernDialog("内置规则", "国内直连、国外代理与防泄露已默认开启", body, actions);
+                    toast("规则已生效");
+                    showCustomRulesDialog();
                 });
             } catch (Exception e) {
-                mainHandler.post(() -> toast("读取规则失败: " + e.getMessage()));
+                mainHandler.post(() -> showTextDialog("规则应用失败", e.getMessage()));
             }
         });
     }
@@ -1060,7 +1011,7 @@ public class MainActivity extends Activity {
         }
         isBusy = true;
         updateFabColor(COLOR_ORANGE);
-        statusTitleView.setText(isRunning ? "正在停止..." : "正在启动 eBPF...");
+        statusTitleView.setText(isRunning ? "正在断开..." : "正在连接...");
         ioPool.execute(() -> {
             try {
                 if (isRunning) KiteCoreClient.stop();
@@ -1160,27 +1111,6 @@ public class MainActivity extends Activity {
         return s;
     }
 
-    private void showImportChoiceDialog() {
-        String clip = readClipboardText();
-        if (isNodeUri(clip)) {
-            showSingleNodeDialog(clip);
-            return;
-        }
-        LinearLayout body = new LinearLayout(this);
-        body.setOrientation(LinearLayout.VERTICAL);
-        final AlertDialog[] holder = new AlertDialog[1];
-        body.addView(makeOptionRow("订阅管理", "添加多个订阅或删除已有订阅", v -> {
-            holder[0].dismiss();
-            showSubscriptionDialog(clip.startsWith("http") ? clip : "");
-        }));
-        body.addView(makeOptionRow("导入单条节点", "支持 vless://、hysteria2://、trojan:// 链接", v -> {
-            holder[0].dismiss();
-            showSingleNodeDialog("");
-        }));
-        LinearLayout actions = makeActionRow(makeDialogBtn("取消", false, v -> holder[0].dismiss()));
-        holder[0] = showModernDialog("添加配置", "支持自动识别剪贴板内容", body, actions);
-    }
-
     private String readClipboardText() {
         try {
             ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
@@ -1197,12 +1127,20 @@ public class MainActivity extends Activity {
 
     private static boolean isNodeUri(String s) {
         if (s == null) return false;
-        String low = s.toLowerCase(Locale.US);
+        String low = s.trim().toLowerCase(Locale.US);
         return low.startsWith("vless://") || low.startsWith("hysteria2://") || low.startsWith("hy2://")
                 || low.startsWith("trojan://");
     }
 
-    private void showSubscriptionDialog(String prefill) {
+    private void showImportAndSubDialog(String rawClip) {
+        String prefill = "";
+        if (rawClip != null) {
+            String t = rawClip.trim();
+            if (t.startsWith("http://") || t.startsWith("https://") || isNodeUri(t)) {
+                prefill = t;
+            }
+        }
+        final String finalPrefill = prefill;
         ioPool.execute(() -> {
             List<KiteCoreClient.SubItem> subs = KiteCoreClient.listSubscriptions();
             mainHandler.post(() -> {
@@ -1211,6 +1149,11 @@ public class MainActivity extends Activity {
 
                 final AlertDialog[] holder = new AlertDialog[1];
                 if (!subs.isEmpty()) {
+                    ScrollView subSv = new ScrollView(this);
+                    subSv.setLayoutParams(new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, Math.min(dp(190), dp(58) * subs.size())));
+                    LinearLayout subList = new LinearLayout(this);
+                    subList.setOrientation(LinearLayout.VERTICAL);
                     for (KiteCoreClient.SubItem item : subs) {
                         LinearLayout row = new LinearLayout(this);
                         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -1246,12 +1189,14 @@ public class MainActivity extends Activity {
 
                         TextView delBtn = makeDialogBtn("删除", false, v -> {
                             holder[0].dismiss();
-                            toast("正在删除订阅 " + item.name + " ...");
                             ioPool.execute(() -> {
                                 try {
                                     KiteCoreClient.deleteSubscription(item.name);
                                     KiteCoreClient.refreshSubscription();
-                                    mainHandler.post(() -> toast("已删除 " + item.name));
+                                    mainHandler.post(() -> {
+                                        toast("已删除 " + item.name);
+                                        showImportAndSubDialog("");
+                                    });
                                     refreshStateAsync(true, true);
                                 } catch (Exception e) {
                                     mainHandler.post(() -> toast("删除失败: " + e.getMessage()));
@@ -1260,118 +1205,89 @@ public class MainActivity extends Activity {
                         });
                         delBtn.setTextColor(0xFFB91C1C);
                         row.addView(delBtn);
-                        body.addView(row);
+                        subList.addView(row);
                     }
+                    subSv.addView(subList);
+                    body.addView(subSv);
                 }
 
-                EditText nameInput = makeRoundedInput("订阅名称（可选，如 备用机场）", "", false);
+                EditText input = makeRoundedInput(
+                        "粘贴 https:// 订阅链接，或 vless:// / hy2:// / trojan:// 节点链接", finalPrefill, true);
+                body.addView(input);
+
+                EditText nameInput = makeRoundedInput("订阅名称（添加订阅时选填）", "", false);
                 LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                nlp.topMargin = dp(4);
-                nlp.bottomMargin = dp(8);
+                nlp.topMargin = dp(8);
                 nameInput.setLayoutParams(nlp);
                 body.addView(nameInput);
 
-                EditText input = makeRoundedInput("请输入订阅链接 (https://...)", prefill, false);
-                input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-                body.addView(input);
-
-                LinearLayout actions = makeActionRow(
-                        makeDialogBtn("关闭", false, v -> holder[0].dismiss()),
-                        makeDialogBtn("更新订阅", false, v -> {
-                            holder[0].dismiss();
-                            toast("正在更新全部订阅...");
-                            ioPool.execute(() -> {
-                                try {
-                                    KiteCoreClient.refreshSubscription();
-                                    mainHandler.post(() -> toast("订阅已更新"));
-                                    refreshStateAsync(true, true);
-                                } catch (Exception e) {
-                                    mainHandler.post(() -> toast("更新失败(需授 Root): " + e.getMessage()));
-                                }
-                            });
-                        }),
-                        makeDialogBtn("添加并更新", true, v -> {
-                            String u = input.getText().toString().trim();
-                            String n = nameInput.getText().toString().trim();
-                            if (!u.startsWith("http://") && !u.startsWith("https://")) {
-                                toast("请输入有效订阅链接");
-                                return;
+                List<View> btns = new ArrayList<>();
+                btns.add(makeDialogBtn("关闭", false, v -> holder[0].dismiss()));
+                if (!subs.isEmpty()) {
+                    btns.add(makeDialogBtn("更新订阅", false, v -> {
+                        holder[0].dismiss();
+                        toast("正在更新订阅...");
+                        ioPool.execute(() -> {
+                            try {
+                                KiteCoreClient.refreshSubscription();
+                                mainHandler.post(() -> toast("订阅已更新"));
+                                refreshStateAsync(true, true);
+                            } catch (Exception e) {
+                                mainHandler.post(() -> toast("更新失败: " + e.getMessage()));
                             }
-                            holder[0].dismiss();
-                            ioPool.execute(() -> {
-                                try {
-                                    if (!lastEnv.deployed) KiteCoreClient.deployFromAssets(this);
-                                    KiteCoreClient.addSubscription(n, u);
-                                    KiteCoreClient.refreshSubscription();
-                                    mainHandler.post(() -> toast("订阅已添加，正在加载节点..."));
-                                    refreshStateAsync(true, true);
-                                } catch (Exception e) {
-                                    mainHandler.post(() -> toast("添加失败(需授 Root): " + e.getMessage()));
-                                }
-                            });
-                        })
-                );
-                holder[0] = showModernDialog("订阅管理", "支持同时添加多个订阅链接", body, actions);
-            });
-        });
-    }
-
-    private void showSingleNodeDialog(String prefill) {
-        LinearLayout body = new LinearLayout(this);
-        body.setOrientation(LinearLayout.VERTICAL);
-        EditText input = makeRoundedInput("粘贴 vless:// 或 hysteria2:// 节点链接", prefill, true);
-        body.addView(input);
-
-        final AlertDialog[] holder = new AlertDialog[1];
-        LinearLayout actions = makeActionRow(
-                makeDialogBtn("取消", false, v -> holder[0].dismiss()),
-                makeDialogBtn("添加并重载", true, v -> {
-                    String uri = input.getText().toString().trim();
-                    if (!isNodeUri(uri)) {
-                        toast("不支持的节点格式");
+                        });
+                    }));
+                }
+                btns.add(makeDialogBtn("导入", true, v -> {
+                    String raw = input.getText().toString().trim();
+                    String n = nameInput.getText().toString().trim();
+                    if (raw.isEmpty()) {
+                        toast("请粘贴订阅或节点链接");
                         return;
                     }
-                    holder[0].dismiss();
-                    ioPool.execute(() -> {
-                        try {
-                            if (!lastEnv.deployed) KiteCoreClient.deployFromAssets(this);
-                            KiteCoreClient.addSingleNodeUri(uri);
-                            mainHandler.post(() -> toast("节点已导入"));
-                            refreshStateAsync(true, true);
-                        } catch (Exception e) {
-                            mainHandler.post(() -> showTextDialog("导入或重载未通过", e.getMessage()));
-                        }
-                    });
-                })
-        );
-        holder[0] = showModernDialog("导入单条节点", "导入后将自动重载节点列表", body, actions);
-    }
+                    String[] lines = raw.split("\\r?\\n");
+                    List<String> nodeUris = new ArrayList<>();
+                    for (String line : lines) {
+                        if (isNodeUri(line)) nodeUris.add(line.trim());
+                    }
+                    if (!nodeUris.isEmpty()) {
+                        holder[0].dismiss();
+                        ioPool.execute(() -> {
+                            try {
+                                if (!lastEnv.deployed) KiteCoreClient.deployFromAssets(this);
+                                for (String uri : nodeUris) {
+                                    KiteCoreClient.addSingleNodeUri(uri);
+                                }
+                                mainHandler.post(() -> toast("已导入 " + nodeUris.size() + " 个节点"));
+                                refreshStateAsync(true, true);
+                            } catch (Exception e) {
+                                mainHandler.post(() -> showTextDialog("节点导入失败", e.getMessage()));
+                            }
+                        });
+                    } else if (raw.startsWith("http://") || raw.startsWith("https://")) {
+                        holder[0].dismiss();
+                        toast("正在导入订阅...");
+                        ioPool.execute(() -> {
+                            try {
+                                if (!lastEnv.deployed) KiteCoreClient.deployFromAssets(this);
+                                KiteCoreClient.addSubscription(n, raw);
+                                KiteCoreClient.refreshSubscription();
+                                mainHandler.post(() -> toast("订阅已导入"));
+                                refreshStateAsync(true, true);
+                            } catch (Exception e) {
+                                mainHandler.post(() -> toast("导入失败: " + e.getMessage()));
+                            }
+                        });
+                    } else {
+                        toast("链接格式不支持，请粘贴 http(s):// 订阅或节点链接");
+                    }
+                }));
 
-    private void showOverflowMenu(View anchor) {
-        PopupMenu menu = new PopupMenu(this, anchor);
-        menu.getMenu().add(0, 1, 0, "应用网络");
-        menu.getMenu().add(0, 2, 1, "运行日志");
-        menu.getMenu().add(0, 3, 2, "设置");
-        menu.setOnMenuItemClickListener(item -> {
-            switch (item.getItemId()) {
-                case 1:
-                    showAppNetworkDialog(false);
-                    return true;
-                case 2:
-                    ioPool.execute(() -> {
-                        String logs = KiteCoreClient.readLogs();
-                        mainHandler.post(() -> showTextDialog("Kite 运行日志", logs));
-                    });
-                    return true;
-                case 3:
-                    showShareSettingsDialog();
-                    return true;
-                default:
-                    return false;
-            }
+                LinearLayout actions = makeActionRow(btns.toArray(new View[0]));
+                holder[0] = showModernDialog("订阅与导入", "自动识别订阅链接或单条节点链接", body, actions);
+            });
         });
-        menu.show();
     }
 
     private void showShareSettingsDialog() {
@@ -1386,28 +1302,42 @@ public class MainActivity extends Activity {
                 body.setOrientation(LinearLayout.VERTICAL);
                 body.addView(makeOptionRow(
                         "热点代理",
-                        (cur.hotspotEnabled ? "已开启" : "已关闭") + " · 点击管理开关与连入热点的设备",
+                        (cur.hotspotEnabled ? "已开启" : "已关闭") + " · 管理热点共享与连接设备",
                         v -> {
                             holder[0].dismiss();
                             showHotspotDialog(cur);
                         }));
                 body.addView(makeOptionRow(
                         "局域网代理",
-                        cur.lanProxyEnabled ? ("已开启 · " + addr) : "已关闭 · 供同 Wi-Fi 设备手动填写",
+                        cur.lanProxyEnabled ? ("已开启 · " + addr) : "已关闭 · 供同 Wi-Fi 设备填写代理",
                         v -> {
                             holder[0].dismiss();
                             showLanProxyDialog(cur);
                         }));
+                body.addView(makeOptionRow(
+                        "域名规则",
+                        "指定域名走直连、代理或拦截",
+                        v -> {
+                            holder[0].dismiss();
+                            showCustomRulesDialog();
+                        }));
 
                 TextView tvFoot = new TextView(this);
-                tvFoot.setText(footer);
-                tvFoot.setTextColor(0xFF94A3B8);
+                tvFoot.setText(footer + "  ·  查看日志");
+                tvFoot.setTextColor(0xFF64748B);
                 tvFoot.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-                tvFoot.setPadding(dp(4), dp(8), dp(4), dp(2));
+                tvFoot.setPadding(dp(6), dp(10), dp(6), dp(6));
+                tvFoot.setOnClickListener(v -> {
+                    holder[0].dismiss();
+                    ioPool.execute(() -> {
+                        String logs = KiteCoreClient.readLogs();
+                        mainHandler.post(() -> showTextDialog("运行日志", logs));
+                    });
+                });
                 body.addView(tvFoot);
 
                 LinearLayout actions = makeActionRow(makeDialogBtn("关闭", true, v -> holder[0].dismiss()));
-                holder[0] = showModernDialog("设置", "共享代理与内核状态", body, actions);
+                holder[0] = showModernDialog("设置", "共享代理与规则管理", body, actions);
             });
         });
     }
@@ -1428,7 +1358,6 @@ public class MainActivity extends Activity {
                     : ClashApiClient.fetchLanClients();
             Map<String, String> pins = loadExtMap("hotspot_pins");
             mainHandler.post(() -> {
-                final boolean[] enabled = {isHotspot ? cur.hotspotEnabled : cur.lanProxyEnabled};
                 final AlertDialog[] holder = new AlertDialog[1];
 
                 LinearLayout body = new LinearLayout(this);
@@ -1438,8 +1367,22 @@ public class MainActivity extends Activity {
                         isHotspot
                                 ? "连入手机热点的设备自动接管，无需填代理"
                                 : "代理地址: " + addr + " · 同 Wi-Fi 设备填入此 HTTP 代理",
-                        enabled[0],
-                        c -> enabled[0] = c));
+                        isHotspot ? cur.hotspotEnabled : cur.lanProxyEnabled,
+                        checked -> ioPool.execute(() -> {
+                            try {
+                                boolean nextHotspot = isHotspot ? checked : cur.hotspotEnabled;
+                                boolean nextLan = isHotspot ? cur.lanProxyEnabled : checked;
+                                KiteCoreClient.setShareSettings(nextHotspot, nextLan);
+                                cur.hotspotEnabled = nextHotspot;
+                                cur.lanProxyEnabled = nextLan;
+                                mainHandler.post(() -> toast(isHotspot
+                                        ? (checked ? "热点代理已开启" : "热点代理已关闭")
+                                        : (checked ? "局域网代理已开启" : "局域网代理已关闭")));
+                                refreshStateAsync(true, true);
+                            } catch (Exception e) {
+                                mainHandler.post(() -> toast("设置失败: " + e.getMessage()));
+                            }
+                        })));
 
                 TextView tvHead = new TextView(this);
                 tvHead.setText(isHotspot ? "连入热点的设备" : "局域网设备");
@@ -1450,13 +1393,13 @@ public class MainActivity extends Activity {
                 body.addView(tvHead);
 
                 ScrollView sv = new ScrollView(this);
-                sv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(220)));
+                sv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(240)));
                 LinearLayout list = new LinearLayout(this);
                 list.setOrientation(LinearLayout.VERTICAL);
                 if (clients.isEmpty()) {
                     TextView empty = new TextView(this);
                     empty.setText(isHotspot
-                            ? "当前未检测到连入设备。\n打开手机热点并有设备连接后，点击设备可指定节点、直连或拦截。"
+                            ? "当前未检测到连入设备。\n打开手机热点并有设备连接后，点击设备可设置直连、禁止联网或专属节点。"
                             : "当前未检测到局域网设备。\n同 Wi-Fi 设备填入代理 " + addr + " 或与本机通信后，将显示于此。");
                     empty.setTextColor(0xFF94A3B8);
                     empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
@@ -1465,10 +1408,10 @@ public class MainActivity extends Activity {
                 } else {
                     for (ClashApiClient.HotspotClientItem c : clients) {
                         String rawPin = pins.getOrDefault(c.ip, "");
-                        String badge = rawPin.isEmpty() ? "[跟随全局]"
-                                : ("direct".equals(rawPin) ? "[强制直连]"
-                                : ("block".equals(rawPin) ? "[禁止联网]" : "[节点: " + rawPin + "]"));
-                        list.addView(makeOptionRow(c.ip + "  " + badge,
+                        String badge = rawPin.isEmpty() ? "跟随全局"
+                                : ("direct".equals(rawPin) ? "直连"
+                                : ("block".equals(rawPin) ? "禁止联网" : rawPin));
+                        list.addView(makeOptionRow(c.ip + "  ·  " + badge,
                                 "MAC: " + c.mac + " · 接口: " + c.iface, v -> {
                                     holder[0].dismiss();
                                     showHotspotDevicePicker(cur, isHotspot, c.ip, c.mac);
@@ -1479,36 +1422,14 @@ public class MainActivity extends Activity {
                 body.addView(sv);
 
                 LinearLayout actions = makeActionRow(
-                        makeDialogBtn("返回", false, v -> {
+                        makeDialogBtn("返回", true, v -> {
                             holder[0].dismiss();
                             showShareSettingsDialog();
-                        }),
-                        makeDialogBtn("保存开关", true, v -> {
-                            holder[0].dismiss();
-                            toast(isHotspot ? "正在应用热点代理设置..." : "正在应用局域网代理设置...");
-                            ioPool.execute(() -> {
-                                try {
-                                    boolean nextHotspot = isHotspot ? enabled[0] : cur.hotspotEnabled;
-                                    boolean nextLan = isHotspot ? cur.lanProxyEnabled : enabled[0];
-                                    KiteCoreClient.setShareSettings(nextHotspot, nextLan);
-                                    cur.hotspotEnabled = nextHotspot;
-                                    cur.lanProxyEnabled = nextLan;
-                                    mainHandler.post(() -> {
-                                        toast(isHotspot
-                                                ? (enabled[0] ? "热点代理已开启" : "热点代理已关闭")
-                                                : (enabled[0] ? "局域网代理已开启" : "局域网代理已关闭"));
-                                        showShareModeDialog(cur, isHotspot);
-                                    });
-                                    refreshStateAsync(true, true);
-                                } catch (Exception e) {
-                                    mainHandler.post(() -> toast("设置失败(需授 Root): " + e.getMessage()));
-                                }
-                            });
                         })
                 );
                 holder[0] = showModernDialog(
                         isHotspot ? "热点代理" : "局域网代理",
-                        isHotspot ? "开关控制与热点设备独立分流" : "开关控制与局域网设备分流",
+                        "拨动开关即刻生效，点击设备可单独分流",
                         body, actions);
             });
         });
@@ -1520,9 +1441,9 @@ public class MainActivity extends Activity {
         body.setOrientation(LinearLayout.VERTICAL);
 
         String[][] opts = {
-                {"default", "跟随全局", "恢复随手机当前节点上网"},
-                {"direct", "强制直连", "该设备直接走本地网络，不消耗代理流量"},
-                {"block", "禁止联网", "阻断该设备通过代理访问任何网络"}
+                {"default", "跟随全局", "随手机当前主节点上网"},
+                {"direct", "直连", "直接走本地网络，不经过代理"},
+                {"block", "禁止联网", "阻断该设备的网络访问"}
         };
         for (String[] o : opts) {
             body.addView(makeOptionRow(o[1], o[2], v -> {
@@ -1541,9 +1462,9 @@ public class MainActivity extends Activity {
             }));
         }
 
-        body.addView(makeOptionRow("指定专属节点", "为该设备单独指定一个地区/节点（如日本/美国）", v -> {
+        body.addView(makeOptionRow("专属节点", "为该设备单独指定一个节点", v -> {
             holder[0].dismiss();
-            showNodePinPicker((isHotspot ? "热点设备 " : "局域网设备 ") + ip, ip, true);
+            showNodePinPicker(ip, ip, true, () -> showShareModeDialog(cur, isHotspot));
         }));
 
         LinearLayout actions = makeActionRow(makeDialogBtn("返回", false, v -> {
@@ -1640,14 +1561,108 @@ public class MainActivity extends Activity {
         return meta;
     }
 
+    private static final Map<String, Drawable> ICON_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private Drawable loadAppIconCached(PackageManager pm, String pkg) {
+        if (pkg == null || pkg.isEmpty()) return null;
+        Drawable d = ICON_CACHE.get(pkg);
+        if (d != null) return d;
+        try {
+            d = pm.getApplicationIcon(pkg);
+            if (d != null) ICON_CACHE.put(pkg, d);
+        } catch (Exception ignored) {
+        }
+        return d;
+    }
+
+    private int largePanelHeight() {
+        int h = getResources().getDisplayMetrics().heightPixels;
+        return Math.max(dp(360), (int) (h * 0.56f));
+    }
+
+    private View makeAppRow(Drawable icon, String label, String badge, int badgeBg, int badgeFg,
+                            String sub, View.OnClickListener onClick) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFFF8FAFC);
+        bg.setCornerRadius(dp(12));
+        bg.setStroke(dp(1), 0xFFE2E8F0);
+        row.setBackground(new RippleDrawable(ColorStateList.valueOf(0x1AE11D48), bg, null));
+        row.setPadding(dp(12), dp(10), dp(12), dp(10));
+
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.bottomMargin = dp(8);
+        row.setLayoutParams(rlp);
+
+        if (icon != null) {
+            ImageView iv = new ImageView(this);
+            iv.setImageDrawable(icon);
+            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(36), dp(36));
+            ilp.rightMargin = dp(12);
+            row.addView(iv, ilp);
+        }
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView tvT = new TextView(this);
+        tvT.setText(label);
+        tvT.setTextColor(0xFF0F172A);
+        tvT.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        tvT.setTypeface(Typeface.DEFAULT_BOLD);
+        tvT.setSingleLine(true);
+        tvT.setEllipsize(TextUtils.TruncateAt.END);
+        titleRow.addView(tvT, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        if (badge != null && !badge.isEmpty()) {
+            TextView tvB = new TextView(this);
+            tvB.setText(badge);
+            tvB.setTextColor(badgeFg);
+            tvB.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            tvB.setTypeface(Typeface.DEFAULT_BOLD);
+            tvB.setPadding(dp(7), dp(2), dp(7), dp(2));
+            GradientDrawable bbg = new GradientDrawable();
+            bbg.setCornerRadius(dp(8));
+            bbg.setColor(badgeBg);
+            tvB.setBackground(bbg);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            blp.leftMargin = dp(8);
+            titleRow.addView(tvB, blp);
+        }
+        col.addView(titleRow);
+
+        TextView tvS = new TextView(this);
+        tvS.setText(sub);
+        tvS.setTextColor(0xFF64748B);
+        tvS.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvS.setSingleLine(true);
+        tvS.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        tvS.setPadding(0, dp(3), 0, 0);
+        col.addView(tvS);
+
+        row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row.setOnClickListener(onClick);
+        return row;
+    }
+
     private void showAppNetworkDialog(boolean initialShowSystem) {
-        toast("正在读取应用网络...");
         ioPool.execute(() -> {
             Map<String, String> rules = KiteCoreClient.listAppRules();
             Map<String, String> appPins = loadExtMap("app_pins");
             List<ClashApiClient.ConnItem> liveConns = ClashApiClient.fetchConnections();
             List<ClashApiClient.AppStatItem> statsList = ClashApiClient.fetchAppStats();
             Map<String, AppMeta> appIndex = buildAppMetaIndex();
+            PackageManager pm = getPackageManager();
 
             Map<String, Integer> liveCountMap = new HashMap<>();
             Map<String, Long> upMap = new HashMap<>();
@@ -1681,15 +1696,19 @@ public class MainActivity extends Activity {
                 e.label = meta.label;
                 e.rule = r != null ? r : "";
                 e.isSystem = meta.isSystem;
+                if (!meta.isSystem || !e.rule.isEmpty() || appPins.containsKey(meta.pkg)
+                        || liveCountMap.containsKey(meta.pkg)) {
+                    e.icon = loadAppIconCached(pm, meta.pkg);
+                }
                 items.add(e);
             }
             items.sort((a, b) -> {
-                int la = liveCountMap.getOrDefault(a.pkg, 0);
-                int lb = liveCountMap.getOrDefault(b.pkg, 0);
-                if (la != lb) return Integer.compare(lb, la);
                 boolean ar = !a.rule.isEmpty() || appPins.containsKey(a.pkg);
                 boolean br = !b.rule.isEmpty() || appPins.containsKey(b.pkg);
                 if (ar != br) return ar ? -1 : 1;
+                int la = liveCountMap.getOrDefault(a.pkg, 0);
+                int lb = liveCountMap.getOrDefault(b.pkg, 0);
+                if (la != lb) return Integer.compare(lb, la);
                 return a.label.compareToIgnoreCase(b.label);
             });
 
@@ -1709,44 +1728,34 @@ public class MainActivity extends Activity {
                 trlp.bottomMargin = dp(8);
                 topRow.setLayoutParams(trlp);
 
-                LinearLayout sysCard = new LinearLayout(this);
-                sysCard.setOrientation(LinearLayout.HORIZONTAL);
-                sysCard.setGravity(Gravity.CENTER_VERTICAL);
-                sysCard.setPadding(dp(10), dp(10), dp(10), dp(10));
-                LinearLayout.LayoutParams sclp = new LinearLayout.LayoutParams(
-                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                sclp.rightMargin = dp(8);
-                sysCard.setLayoutParams(sclp);
-
-                TextView tvSysLabel = new TextView(this);
-                tvSysLabel.setText("系统应用");
-                tvSysLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-                tvSysLabel.setTypeface(Typeface.DEFAULT_BOLD);
-                sysCard.addView(tvSysLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-                TextView tvSysState = new TextView(this);
-                tvSysState.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-                tvSysState.setTypeface(Typeface.DEFAULT_BOLD);
-                tvSysState.setPadding(dp(7), dp(2), dp(7), dp(2));
-                sysCard.addView(tvSysState);
+                LinearLayout segWrap = new LinearLayout(this);
+                segWrap.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams swlp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                swlp.rightMargin = dp(8);
+                segWrap.setLayoutParams(swlp);
 
                 LinearLayout list = new LinearLayout(this);
                 list.setOrientation(LinearLayout.VERTICAL);
 
                 final Runnable[] render = new Runnable[1];
                 render[0] = () -> {
-                    GradientDrawable cbg = new GradientDrawable();
-                    cbg.setCornerRadius(dp(10));
-                    cbg.setColor(showSystem[0] ? 0xFFFDF2F8 : 0xFFF8FAFC);
-                    cbg.setStroke(dp(1), showSystem[0] ? COLOR_PINK : 0xFFE2E8F0);
-                    sysCard.setBackground(cbg);
-                    tvSysLabel.setTextColor(showSystem[0] ? COLOR_PINK : 0xFF334155);
-                    tvSysState.setText(showSystem[0] ? "已开启" : "已关闭");
-                    tvSysState.setTextColor(showSystem[0] ? Color.WHITE : 0xFF64748B);
-                    GradientDrawable sbg = new GradientDrawable();
-                    sbg.setCornerRadius(dp(8));
-                    sbg.setColor(showSystem[0] ? COLOR_PINK : 0xFFE2E8F0);
-                    tvSysState.setBackground(sbg);
+                    segWrap.removeAllViews();
+                    LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    lp1.rightMargin = dp(4);
+                    segWrap.addView(makeFilterChip("用户应用", !showSystem[0], v -> {
+                        if (showSystem[0]) {
+                            showSystem[0] = false;
+                            render[0].run();
+                        }
+                    }), lp1);
+                    segWrap.addView(makeFilterChip("系统应用", showSystem[0], v -> {
+                        if (!showSystem[0]) {
+                            showSystem[0] = true;
+                            render[0].run();
+                        }
+                    }));
 
                     list.removeAllViews();
                     int count = 0;
@@ -1757,24 +1766,37 @@ public class MainActivity extends Activity {
                                 && !e.pkg.toLowerCase(Locale.US).contains(curQuery[0])) {
                             continue;
                         }
+                        if (e.icon == null) {
+                            e.icon = loadAppIconCached(pm, e.pkg);
+                        }
                         count++;
-                        String badge;
+                        String badge = "";
+                        int bBg = 0xFFF1F5F9;
+                        int bFg = 0xFF64748B;
                         if (appPins.containsKey(e.pkg)) {
-                            badge = "[专属: " + appPins.get(e.pkg) + "]";
+                            badge = appPins.get(e.pkg);
+                            bBg = 0xFFFCE7F3;
+                            bFg = COLOR_PINK;
                         } else if ("direct".equals(e.rule)) {
-                            badge = "[强制直连]";
+                            badge = "直连";
+                            bBg = 0xFFDCFCE7;
+                            bFg = 0xFF15803D;
                         } else if ("block".equals(e.rule)) {
-                            badge = "[禁止联网]";
-                        } else {
-                            badge = "跟随全局";
+                            badge = "禁止联网";
+                            bBg = 0xFFFEE2E2;
+                            bFg = 0xFFB91C1C;
                         }
                         int live = liveCountMap.getOrDefault(e.pkg, 0);
                         long up = upMap.getOrDefault(e.pkg, 0L);
                         long down = downMap.getOrDefault(e.pkg, 0L);
-                        StringBuilder sub = new StringBuilder(e.pkg);
-                        if (live > 0) sub.append(" · 活跃 ").append(live).append(" 条");
-                        if (up > 0 || down > 0) sub.append(" · ↑").append(fmtBytes(up)).append(" ↓").append(fmtBytes(down));
-                        list.addView(makeOptionRow(e.label + "  " + badge, sub.toString(), v -> {
+                        StringBuilder sub = new StringBuilder();
+                        if (live > 0) sub.append("活跃 ").append(live).append(" 条");
+                        if (up > 0 || down > 0) {
+                            if (sub.length() > 0) sub.append("  ·  ");
+                            sub.append("↑").append(fmtBytes(up)).append(" ↓").append(fmtBytes(down));
+                        }
+                        if (sub.length() == 0) sub.append(e.pkg);
+                        list.addView(makeAppRow(e.icon, e.label, badge, bBg, bFg, sub.toString(), v -> {
                             holder[0].dismiss();
                             showSingleAppRulePicker(e.label, e.pkg, showSystem[0]);
                         }));
@@ -1790,25 +1812,21 @@ public class MainActivity extends Activity {
                     }
                 };
 
-                sysCard.setOnClickListener(v -> {
-                    showSystem[0] = !showSystem[0];
-                    render[0].run();
-                });
-
                 EditText search = makeSearchBox("搜索应用...", q -> {
                     curQuery[0] = q;
                     render[0].run();
                 });
+                search.setPadding(dp(10), dp(8), dp(10), dp(8));
                 LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
-                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.25f);
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
                 search.setLayoutParams(slp);
 
-                topRow.addView(sysCard);
+                topRow.addView(segWrap);
                 topRow.addView(search);
                 body.addView(topRow);
 
                 ScrollView sv = new ScrollView(this);
-                sv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(330)));
+                sv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, largePanelHeight()));
                 sv.addView(list);
                 body.addView(sv);
 
@@ -1821,13 +1839,12 @@ public class MainActivity extends Activity {
                         }),
                         makeDialogBtn("关闭", true, v -> holder[0].dismiss())
                 );
-                holder[0] = showModernDialog("应用网络", "点击应用管理分流规则与抓包连接", body, actions);
+                holder[0] = showModernDialog("应用网络", "点击应用设置分流策略或查看连接记录", body, actions);
             });
         });
     }
 
     private void showAppConnectionsDetail(String appLabel, String pkg, boolean backShowSystem) {
-        toast("正在抓取连接记录...");
         ioPool.execute(() -> {
             List<ClashApiClient.ConnItem> allConns = ClashApiClient.fetchConnections();
             List<ClashApiClient.ConnItem> activeConns = new ArrayList<>();
@@ -1842,7 +1859,7 @@ public class MainActivity extends Activity {
 
             mainHandler.post(() -> {
                 final AlertDialog[] holder = new AlertDialog[1];
-                final String[] filterMode = {"all"}; // all | active | blocked
+                final String[] filterMode = {"all"};
                 final String[] curQuery = {""};
 
                 LinearLayout body = new LinearLayout(this);
@@ -1917,7 +1934,7 @@ public class MainActivity extends Activity {
 
                     if (shown == 0) {
                         TextView empty = new TextView(MainActivity.this);
-                        empty.setText("暂无匹配的网络请求记录，打开该应用产生流量后刷新即可。");
+                        empty.setText("暂无匹配记录，打开该应用产生请求后点击刷新即可。");
                         empty.setTextColor(0xFF94A3B8);
                         empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
                         empty.setGravity(Gravity.CENTER);
@@ -1933,7 +1950,7 @@ public class MainActivity extends Activity {
                 body.addView(chips);
 
                 ScrollView sv = new ScrollView(this);
-                sv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(310)));
+                sv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, largePanelHeight()));
                 sv.addView(list);
                 body.addView(sv);
 
@@ -1952,20 +1969,20 @@ public class MainActivity extends Activity {
                     showAppConnectionsDetail(appLabel, pkg, backShowSystem);
                 }));
                 if (!activeConns.isEmpty()) {
-                    actions.addView(makeDialogBtn("掐断全部", true, v -> {
+                    actions.addView(makeDialogBtn("全部断开", true, v -> {
                         holder[0].dismiss();
                         ioPool.execute(() -> {
                             for (ClashApiClient.ConnItem c : activeConns) {
                                 ClashApiClient.closeConnection(c.id);
                             }
                             mainHandler.post(() -> {
-                                toast("已掐断 " + appLabel + " 全部活跃连接");
+                                toast("已断开 " + appLabel + " 全部活跃连接");
                                 showAppConnectionsDetail(appLabel, pkg, backShowSystem);
                             });
                         });
                     }));
                 }
-                holder[0] = showModernDialog("抓包连接 · " + appLabel, pkg, body, actions);
+                holder[0] = showModernDialog("连接记录 · " + appLabel, pkg, body, actions);
             });
         });
     }
@@ -1989,7 +2006,6 @@ public class MainActivity extends Activity {
         if (isBlocked) {
             body.addView(makeOptionRow("取消拦截", "解除对该域名的拦截限制", v -> {
                 holder[0].dismiss();
-                toast("正在取消拦截 " + domainOrIp + " ...");
                 ioPool.execute(() -> {
                     try {
                         KiteCoreClient.unblockDomain(domainOrIp);
@@ -2005,7 +2021,6 @@ public class MainActivity extends Activity {
         } else {
             body.addView(makeOptionRow("拦截该域名", "阻止 " + domainOrIp + " 的后续请求", v -> {
                 holder[0].dismiss();
-                toast("正在拦截 " + domainOrIp + " ...");
                 ioPool.execute(() -> {
                     try {
                         KiteCoreClient.addCustomRule(domainOrIp, "block");
@@ -2024,12 +2039,12 @@ public class MainActivity extends Activity {
         }
 
         if (connId != null && !connId.isEmpty()) {
-            body.addView(makeOptionRow("掐断此连接", "立即断开当前活跃会话", v -> {
+            body.addView(makeOptionRow("断开连接", "立即断开当前活跃连接", v -> {
                 holder[0].dismiss();
                 ioPool.execute(() -> {
                     boolean ok = ClashApiClient.closeConnection(connId);
                     mainHandler.post(() -> {
-                        toast(ok ? "已掐断该连接" : "连接已结束");
+                        toast(ok ? "已断开连接" : "连接已结束");
                         showAppConnectionsDetail(appLabel, pkg, backShowSystem);
                     });
                 });
@@ -2040,7 +2055,7 @@ public class MainActivity extends Activity {
             holder[0].dismiss();
             showAppConnectionsDetail(appLabel, pkg, backShowSystem);
         }));
-        holder[0] = showModernDialog("请求操作 · " + domainOrIp, destination, body, actions);
+        holder[0] = showModernDialog("连接操作 · " + domainOrIp, destination, body, actions);
     }
 
     private static final class AppEntry {
@@ -2048,14 +2063,15 @@ public class MainActivity extends Activity {
         String pkg;
         String rule;
         boolean isSystem;
+        Drawable icon;
     }
 
-    private void showNodePinPicker(String title, String key, boolean isHotspot) {
+    private void showNodePinPicker(String title, String key, boolean isHotspot, Runnable onDone) {
         final AlertDialog[] holder = new AlertDialog[1];
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         ScrollView sv = new ScrollView(this);
-        sv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(320)));
+        sv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(340)));
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
 
@@ -2065,7 +2081,7 @@ public class MainActivity extends Activity {
 
         for (ClashApiClient.ProxyNode node : currentSnapshot.nodes) {
             boolean isSelected = node.name.equals(curPin);
-            String rowTitle = isSelected ? (node.name + "  [已指定]") : node.name;
+            String rowTitle = isSelected ? (node.name + "  ·  已指定") : node.name;
             String rowSub = isSelected ? "再次点击取消专属节点，恢复跟随全局" : node.type;
             list.addView(makeOptionRow(rowTitle, rowSub, v -> {
                 holder[0].dismiss();
@@ -2085,9 +2101,12 @@ public class MainActivity extends Activity {
                         } else {
                             ClashApiClient.setHotspotPins(pins);
                         }
-                        mainHandler.post(() -> toast(canceling
-                                ? (title + " 已取消专属节点")
-                                : (title + " 已指定走 " + node.name)));
+                        mainHandler.post(() -> {
+                            toast(canceling
+                                    ? (title + " 已取消专属节点")
+                                    : (title + " 已设为 " + node.name));
+                            if (onDone != null) onDone.run();
+                        });
                     } catch (Exception e) {
                         mainHandler.post(() -> toast("操作失败: " + e.getMessage()));
                     }
@@ -2096,8 +2115,11 @@ public class MainActivity extends Activity {
         }
         sv.addView(list);
         body.addView(sv);
-        LinearLayout actions = makeActionRow(makeDialogBtn("关闭", false, v -> holder[0].dismiss()));
-        holder[0] = showModernDialog("专属节点 · " + title, "点击节点指定，再次点击已指定节点即可取消", body, actions);
+        LinearLayout actions = makeActionRow(makeDialogBtn("返回", false, v -> {
+            holder[0].dismiss();
+            if (onDone != null) onDone.run();
+        }));
+        holder[0] = showModernDialog("专属节点 · " + title, "点击节点指定，再次点击同一节点取消", body, actions);
     }
 
     private void showSingleAppRulePicker(String appLabel, String pkg, boolean backShowSystem) {
@@ -2105,14 +2127,13 @@ public class MainActivity extends Activity {
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         String[][] opts = {
-                {"default", "跟随全局规则", "按内置规则与主节点自动分流"},
-                {"direct", "强制直连", "绕过代理直接联网，防止银行或国内应用风控"},
-                {"block", "禁止联网", "在内核层直接阻断该应用一切联网"}
+                {"default", "跟随全局", "按默认规则与当前主节点自动分流"},
+                {"direct", "直连", "绕过代理直接联网，防国内应用风控"},
+                {"block", "禁止联网", "阻断该应用的一切网络请求"}
         };
         for (String[] o : opts) {
             body.addView(makeOptionRow(o[1], o[2], v -> {
                 holder[0].dismiss();
-                toast("正在更新 " + appLabel + " 规则...");
                 ioPool.execute(() -> {
                     try {
                         Map<String, String> pins = loadExtMap("app_pins");
@@ -2122,19 +2143,19 @@ public class MainActivity extends Activity {
                         }
                         KiteCoreClient.setAppRule(pkg, o[0]);
                         mainHandler.post(() -> {
-                            toast(appLabel + " 规则已热重载生效");
+                            toast(appLabel + " 已设为 " + o[1]);
                             showAppNetworkDialog(backShowSystem);
                         });
                     } catch (Exception e) {
-                        mainHandler.post(() -> showTextDialog("应用规则重载未通过", e.getMessage()));
+                        mainHandler.post(() -> showTextDialog("设置未通过", e.getMessage()));
                     }
                 });
             }));
         }
 
-        body.addView(makeOptionRow("专属节点", "点击选择独立节点，再次点击即可取消", v -> {
+        body.addView(makeOptionRow("专属节点", "点击指定独立节点，再次点击取消", v -> {
             holder[0].dismiss();
-            showNodePinPicker(appLabel, pkg, false);
+            showNodePinPicker(appLabel, pkg, false, () -> showAppNetworkDialog(backShowSystem));
         }));
 
         LinearLayout actions = makeActionRow(
@@ -2142,7 +2163,7 @@ public class MainActivity extends Activity {
                     holder[0].dismiss();
                     showAppNetworkDialog(backShowSystem);
                 }),
-                makeDialogBtn("查看连接", true, v -> {
+                makeDialogBtn("连接记录", true, v -> {
                     holder[0].dismiss();
                     showAppConnectionsDetail(appLabel, pkg, backShowSystem);
                 })
@@ -2158,7 +2179,7 @@ public class MainActivity extends Activity {
         svBg.setStroke(dp(1), 0xFFE2E8F0);
         sv.setBackground(svBg);
         sv.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(320)));
+                ViewGroup.LayoutParams.MATCH_PARENT, largePanelHeight()));
 
         TextView tv = new TextView(this);
         tv.setText(text);
@@ -2241,10 +2262,12 @@ public class MainActivity extends Activity {
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setView(container)
                 .create();
+        dialog.show();
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+            int w = (int) (getResources().getDisplayMetrics().widthPixels * 0.94f);
+            dialog.getWindow().setLayout(w, ViewGroup.LayoutParams.WRAP_CONTENT);
         }
-        dialog.show();
         return dialog;
     }
 

@@ -527,14 +527,14 @@ public final class ClashApiClient {
             sb.append("节点: ").append(o.optString("node", nodeName)).append("\n");
             sb.append("入口 IP: ").append(o.optString("server_ip", "-")).append("\n\n");
 
-            sb.append("【跳 Ping 与稳定度（8连测）】\n");
+            sb.append("【延迟与稳定性】\n");
             sb.append("平均: ").append(o.optLong("avg_ms", 0)).append(" ms")
               .append("  (最小 ").append(o.optLong("min_ms", 0))
               .append(" / 最大 ").append(o.optLong("max_ms", 0)).append(" ms)\n");
-            sb.append("抖动 (Jitter): ").append(o.optLong("jitter_ms", 0)).append(" ms")
+            sb.append("抖动: ").append(o.optLong("jitter_ms", 0)).append(" ms")
               .append("  ·  丢包率: ").append(o.optInt("loss_pct", 0)).append("%\n\n");
 
-            sb.append("【真实落地与 AI 解锁】\n");
+            sb.append("【落地与解锁】\n");
             String egIp = o.optString("egress_ip", "");
             String egCountry = o.optString("egress_country", "");
             String egColo = o.optString("egress_colo", "");
@@ -552,7 +552,7 @@ public final class ClashApiClient {
               .append("  ·  Gemini: ").append(o.optString("gemini", "-")).append("\n\n");
 
             JSONArray hops = o.optJSONArray("hops");
-            sb.append("【去程路由追踪（手机 → 节点）】\n");
+            sb.append("【去程路由追踪】\n");
             if (hops == null || hops.length() == 0) {
                 sb.append("未能获取路由跳点（可能为域名动态入口或网关限制）\n");
             } else {
@@ -575,11 +575,11 @@ public final class ClashApiClient {
                 }
             }
             String speedRes = testSpeed(nodeName);
-            sb.append("\n【下载带宽测速】\n");
+            sb.append("\n【带宽测速】\n");
             sb.append(speedRes.isEmpty() ? "带宽测速超时或不可用\n" : (speedRes + "\n"));
             return sb.toString();
         } catch (Exception e) {
-            return "深度体检失败: " + e.getMessage();
+            return "节点检测失败: " + e.getMessage();
         }
     }
 
