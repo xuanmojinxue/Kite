@@ -1,4 +1,4 @@
-package io.github.kite;
+package a.moxue.kite;
 
 import java.io.IOException;
 import java.io.InputStream;

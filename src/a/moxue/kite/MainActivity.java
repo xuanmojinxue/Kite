@@ -1,4 +1,4 @@
-package io.github.kite;
+package a.moxue.kite;
 
 import android.app.Activity;
 import android.app.AlertDialog;

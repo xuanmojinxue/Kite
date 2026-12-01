@@ -1,4 +1,4 @@
-package io.github.kite;
+package a.moxue.kite;
 
 import android.service.quicksettings.Tile;
 import android.service.quicksettings.TileService;

@@ -1,4 +1,4 @@
-package io.github.kite;
+package a.moxue.kite;
 
 import org.json.JSONArray;
 import org.json.JSONObject;

@@ -1,6 +1,6 @@
 # Kite
 
-Android Root **eBPF 透明代理**与移动端定制 **KiteCore** 内核控制器（包名 `io.github.kite`）。无需占用 Android VPN 通道，开箱即用。
+Android Root **eBPF 透明代理**与移动端定制 **KiteCore** 内核控制器（包名 `a.moxue.kite`）。无需占用 Android VPN 通道，开箱即用。
 
 ## 核心特性
 

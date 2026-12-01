@@ -1,4 +1,4 @@
-package io.github.kite;
+package a.moxue.kite;
 
 import android.content.Context;
 
@@ -384,7 +384,7 @@ public final class KiteCoreClient {
         if (lanProxy) {
             sb.append("touch ").append(BASE_DIR).append("/lanproxy.enabled\n");
             sb.append("if ! pgrep -f '[L]anProxyServer' >/dev/null 2>&1; then\n");
-            sb.append("  CLASSPATH=").append(BASE_DIR).append("/lanproxy.dex setsid /system/bin/app_process64 /system/bin io.github.kite.LanProxyServer 7890 >/dev/null 2>&1 </dev/null &\n");
+            sb.append("  CLASSPATH=").append(BASE_DIR).append("/lanproxy.dex setsid /system/bin/app_process64 /system/bin a.moxue.kite.LanProxyServer 7890 >/dev/null 2>&1 </dev/null &\n");
             sb.append("fi\n");
         } else {
             sb.append("rm -f ").append(BASE_DIR).append("/lanproxy.enabled\n");
