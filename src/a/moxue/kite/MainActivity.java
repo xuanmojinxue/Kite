@@ -2008,6 +2008,25 @@ public class MainActivity extends Activity {
                     });
                 }));
             }
+        } else {
+            body.addView(makeOptionRow("拦截该域名", "阻止 " + domainOrIp + " 的后续请求", v -> {
+                holder[0].dismiss();
+                toast("正在拦截 " + domainOrIp + " ...");
+                ioPool.execute(() -> {
+                    try {
+                        KiteCoreClient.addCustomRule(domainOrIp, "block");
+                        if (connId != null && !connId.isEmpty()) {
+                            ClashApiClient.closeConnection(connId);
+                        }
+                        mainHandler.post(() -> {
+                            toast("已拦截 " + domainOrIp);
+                            showAppConnectionsDetail(appLabel, pkg, backShowSystem);
+                        });
+                    } catch (Exception e) {
+                        mainHandler.post(() -> showTextDialog("拦截失败", e.getMessage()));
+                    }
+                });
+            }));
         }
 
         if (connId != null && !connId.isEmpty()) {
