@@ -23,7 +23,7 @@ public final class KiteCoreClient {
     public static final String STOP_FLAG_PATH = BASE_DIR + "/stop-request";
     public static final String ASSET_VER_PATH = BASE_DIR + "/.asset_ver";
     public static final String MODULE_DIR = "/data/adb/modules/kite_core";
-    public static final int ASSET_VERSION = 8;
+    public static final int ASSET_VERSION = 9;
 
     public static final class Status {
         public boolean running;
@@ -157,8 +157,8 @@ public final class KiteCoreClient {
             "chmod 755 " + BIN_PATH + "\n" +
             "cp -f " + sDir + "/lanproxy.dex " + BASE_DIR + "/lanproxy.dex\n" +
             "chmod 644 " + BASE_DIR + "/lanproxy.dex\n" +
-            "if [ ! -s " + DATA_DIR + "/geosite.dat ]; then cp -f " + sDir + "/geosite.dat " + DATA_DIR + "/geosite.dat; chmod 644 " + DATA_DIR + "/geosite.dat; fi\n" +
-            "if [ ! -s " + DATA_DIR + "/geoip.dat ]; then cp -f " + sDir + "/geoip.dat " + DATA_DIR + "/geoip.dat; chmod 644 " + DATA_DIR + "/geoip.dat; fi\n" +
+            "cp -f " + sDir + "/geosite.dat " + DATA_DIR + "/geosite.dat && chmod 644 " + DATA_DIR + "/geosite.dat\n" +
+            "cp -f " + sDir + "/geoip.dat " + DATA_DIR + "/geoip.dat && chmod 644 " + DATA_DIR + "/geoip.dat\n" +
             "if [ ! -s " + CONFIG_PATH + " ]; then cp -f " + sDir + "/config.dae.template " + CONFIG_PATH + "; chmod 600 " + CONFIG_PATH + "; fi\n" +
             "cp -f " + sDir + "/module_module.prop " + MODULE_DIR + "/module.prop\n" +
             "cp -f " + sDir + "/module_service.sh " + MODULE_DIR + "/service.sh\n" +
@@ -525,7 +525,8 @@ public final class KiteCoreClient {
                 if (endDom > 14 && arrow > endDom && comment > arrow) {
                     CustomRule r = new CustomRule();
                     r.domain = line.substring(14, endDom).trim().replace("'", "").replace("\"", "");
-                    r.target = line.substring(arrow + 2, comment).trim();
+                    String tgt = line.substring(arrow + 2, comment).trim();
+                    r.target = tgt.startsWith("direct") ? "direct" : tgt;
                     list.add(r);
                 }
             }
@@ -539,10 +540,18 @@ public final class KiteCoreClient {
                 .replaceAll("^https?://", "").replaceAll("/.*$", "").replaceAll("[^a-z0-9.-]", "");
         if (cleanDom.isEmpty()) throw new IllegalArgumentException("域名格式无效");
         String safeTarget = ("direct".equals(target) || "block".equals(target)) ? target : "总模式";
+        String routingLine = "direct".equals(safeTarget)
+                ? "  domain(suffix:" + cleanDom + ") \\&\\& !dport(53) -> direct(must) # kite-custom"
+                : "  domain(suffix:" + cleanDom + ") -> " + safeTarget + " # kite-custom";
+        String dnsCmd = "direct".equals(safeTarget)
+                ? "sed -i \"/request {/a\\\\\n      qname(suffix:" + cleanDom + ") -> alidns_doh # kite-custom\" " + CONFIG_PATH + "\n"
+                : "";
         runSu(
             "set -e\n" +
+            "sed -i '/qname(suffix:" + cleanDom + ") .*# kite-custom/d' " + CONFIG_PATH + "\n" +
             "sed -i '/domain(suffix:" + cleanDom + ") .*# kite-custom/d' " + CONFIG_PATH + "\n" +
-            "sed -i \"/^routing {/a\\\\\n  domain(suffix:" + cleanDom + ") -> " + safeTarget + " # kite-custom\" " + CONFIG_PATH + "\n"
+            dnsCmd +
+            "sed -i \"/^routing {/a\\\\\n" + routingLine + "\" " + CONFIG_PATH + "\n"
         );
         reloadOrSignal();
     }
@@ -552,6 +561,7 @@ public final class KiteCoreClient {
         if (cleanDom.isEmpty()) return;
         runSu(
             "set -e\n" +
+            "sed -i '/qname(suffix:" + cleanDom + ") .*# kite-custom/d' " + CONFIG_PATH + "\n" +
             "sed -i '/domain(suffix:" + cleanDom + ") .*# kite-custom/d' " + CONFIG_PATH + "\n"
         );
         reloadOrSignal();
@@ -564,10 +574,13 @@ public final class KiteCoreClient {
         runSu(
             "set -e\n" +
             "if grep -q 'domain(suffix:" + cleanDom + ") -> block # kite-custom' " + CONFIG_PATH + "; then\n" +
+            "  sed -i '/qname(suffix:" + cleanDom + ") .*# kite-custom/d' " + CONFIG_PATH + "\n" +
             "  sed -i '/domain(suffix:" + cleanDom + ") .*# kite-custom/d' " + CONFIG_PATH + "\n" +
             "else\n" +
+            "  sed -i '/qname(suffix:" + cleanDom + ") .*# kite-custom/d' " + CONFIG_PATH + "\n" +
             "  sed -i '/domain(suffix:" + cleanDom + ") .*# kite-custom/d' " + CONFIG_PATH + "\n" +
-            "  sed -i \"/^routing {/a\\\\\n  domain(suffix:" + cleanDom + ") -> direct # kite-custom\" " + CONFIG_PATH + "\n" +
+            "  sed -i \"/request {/a\\\\\n      qname(suffix:" + cleanDom + ") -> alidns_doh # kite-custom\" " + CONFIG_PATH + "\n" +
+            "  sed -i \"/^routing {/a\\\\\n  domain(suffix:" + cleanDom + ") \\&\\& !dport(53) -> direct(must) # kite-custom\" " + CONFIG_PATH + "\n" +
             "fi\n"
         );
         reloadOrSignal();
@@ -583,6 +596,7 @@ public final class KiteCoreClient {
                 int tag = line.indexOf("# kite-app:");
                 if (arrow > 0 && tag > arrow) {
                     String target = line.substring(arrow + 2, tag).trim();
+                    if (target.startsWith("direct")) target = "direct";
                     String pkg = line.substring(tag + 11).trim();
                     if (!pkg.isEmpty()) {
                         map.put(pkg, target);
@@ -603,9 +617,15 @@ public final class KiteCoreClient {
         sb.append("sed -i '/# kite-app:").append(cleanPkg.replace(".", "\\.")).append("$/d' ").append(CONFIG_PATH).append("\n");
         if (!"default".equals(target) && !target.isEmpty()) {
             String safeTarget = ("direct".equals(target) || "block".equals(target)) ? target : "总模式";
-            sb.append("sed -i \"/^routing {/a\\\\\n  pname('").append(comm).append("') -> ")
-              .append(safeTarget).append(" # kite-app:").append(cleanPkg).append("\" ")
-              .append(CONFIG_PATH).append("\n");
+            if ("direct".equals(safeTarget)) {
+                sb.append("sed -i \"/^routing {/a\\\\\n  pname('").append(comm)
+                  .append("') \\&\\& !dport(53) -> direct(must) # kite-app:").append(cleanPkg).append("\" ")
+                  .append(CONFIG_PATH).append("\n");
+            } else {
+                sb.append("sed -i \"/^routing {/a\\\\\n  pname('").append(comm).append("') -> ")
+                  .append(safeTarget).append(" # kite-app:").append(cleanPkg).append("\" ")
+                  .append(CONFIG_PATH).append("\n");
+            }
         }
         runSu(sb.toString());
         reloadOrSignal();

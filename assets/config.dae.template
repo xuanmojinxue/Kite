@@ -58,15 +58,18 @@ dns {
   optimistic_cache: true
   upstream {
     alidns_doh: 'https://223.5.5.5/dns-query?tls_server_name=dns.alidns.com' -> direct
+    dnspod_doh: 'https://1.12.12.12/dns-query?tls_server_name=doh.pub' -> direct
     bootstrap_udp: 'udp://223.5.5.5:53' -> direct
     google_doh: 'https://8.8.8.8/dns-query?tls_server_name=dns.google' -> 总模式
   }
   routing {
     request {
       qtype(https) -> reject
-      qname(suffix:alidns.com) -> bootstrap_udp
+      qname(suffix:alidns.com, suffix:doh.pub) -> bootstrap_udp
       qname(geosite:private, suffix:lan, suffix:localdomain, suffix:example, suffix:invalid, suffix:localhost, suffix:test, suffix:local, suffix:home.arpa) -> asis
-      qname(geosite:merged-lan, geosite:surfing-direct, geosite:merged-cn-mirror, geosite:merged-bilibili, geosite:merged-douyin, geosite:merged-xiaohongshu, geosite:merged-chinamedia, geosite:merged-cn, geosite:merged-googlefcm) -> alidns_doh
+      qname(geosite:merged-douyin, suffix:vegslb.com, suffix:idouyinvod.com, suffix:byte008.com, suffix:tdnsvod1.cn, suffix:bdurl.net, suffix:bytegecko.com, suffix:byteeffecttos.com, suffix:zijieapi.com, suffix:byteimg.com, suffix:starrydyn.com, suffix:sjxydc.com, suffix:smtcdns.com, suffix:bytednsdoc.com, suffix:bytecdn.cn, suffix:bytegslb.com, suffix:volcgslb.com, suffix:pstatp.com) -> bootstrap_udp
+      qname(suffix:xuanmojinxue.com, suffix:binance.com, suffix:binance.info, suffix:binance.me, suffix:bnbstatic.com, suffix:bntrace.com, suffix:bscdnweb.com, suffix:saasexch.com, suffix:saasexch.info, suffix:saasexch.co, suffix:saasexch.cc, suffix:binancezh.com, suffix:forter.com, suffix:appsflyersdk.com) -> alidns_doh
+      qname(geosite:merged-lan, geosite:surfing-direct, geosite:merged-cn-mirror, geosite:merged-bilibili, geosite:merged-xiaohongshu, geosite:merged-chinamedia, geosite:merged-cn, geosite:merged-googlefcm) -> alidns_doh
       fallback: google_doh
     }
     response {
@@ -76,15 +79,23 @@ dns {
 }
 
 routing {
+  # 1) USB 热点免劫持 + 私网/局域网/自建域名原生直连（!dport(53) 保留透明 DNS 接管）
   pname('dnsmasq') -> direct(must)
+  sip(192.168.42.0/24) -> direct(must)
   dip(geoip:private, geoip:merged-lan-ip, 100.64.0.0/10, 224.0.0.0/4, 255.255.255.255/32) && !dport(53) -> direct(must)
-  domain(geosite:merged-lan, geosite:surfing-direct) -> direct
+  domain(suffix:xuanmojinxue.com) && !dport(53) -> direct(must)
+  domain(geosite:merged-lan, geosite:surfing-direct) && !dport(53) -> direct(must)
 
-  # 禁 QUIC UDP/443（防 Play 商店 / Gemini 等 Cronet 应用卡死）+ Play 下载 CDN 直连 + Google 核心域名优先放行
-  l4proto(udp) && dport(443) -> block
-  domain(suffix:xn--ngstr-lra8j.com, suffix:gvt1.com) -> direct
+  # 2) 币安成对直连（配合国内 DNS 解析直走大陆加速 CDN，避免节点地区风控）
+  pname('com.binance.') && !dport(53) -> direct(must)
+  domain(suffix:binance.com, suffix:binance.info, suffix:binance.me, suffix:bnbstatic.com, suffix:bntrace.com, suffix:bscdnweb.com, suffix:saasexch.com, suffix:saasexch.info, suffix:saasexch.co, suffix:saasexch.cc, suffix:binancezh.com) && !dport(53) -> direct(must)
+
+  # 3) Play 下载 CDN 直连 + 仅对 Google 系禁 QUIC UDP/443（防 Play 商店 / Gemini 卡死，不误伤其他应用）
+  domain(suffix:xn--ngstr-lra8j.com, suffix:gvt1.com) && !dport(53) -> direct(must)
+  domain(suffix:google.com, suffix:googleapis.com, suffix:googleusercontent.com, suffix:gstatic.com, suffix:ggpht.com, suffix:youtube.com, suffix:googlevideo.com) && l4proto(udp) && dport(443) -> block
   domain(suffix:google.com, suffix:googleapis.com, suffix:googleusercontent.com, suffix:gstatic.com, suffix:ggpht.com) -> 总模式
 
+  # 4) WebRTC 拦截（防真实 IP 泄漏）+ 广告/劫持拦截
   domain(geosite:merged-webrtc) -> WebRTC
   dip(geoip:merged-webrtc-ip) -> WebRTC
   dport(19302, 3478, 5349, 10000, 5350) -> WebRTC
@@ -92,9 +103,11 @@ routing {
   domain(geosite:merged-ads) -> 广告拦截
   dip(geoip:merged-ads-ip) -> 广告拦截
 
-  pname('com.tencent.', 'com.eg.android', 'com.taobao.', 'com.jingdong', 'com.xunmeng', 'com.sankuai', 'com.sdu.didi', 'com.autonavi', 'com.baidu.', 'com.deepseek', 'com.alibaba', 'com.heytap.', 'com.oplus.', 'com.coloros.', 'com.ss.android.', 'com.xingin.xhs', 'tv.danmaku.bili') -> direct
-  domain(geosite:merged-cn-mirror, geosite:merged-chinamedia, geosite:merged-douyin, geosite:merged-xiaohongshu, geosite:merged-bilibili, geosite:merged-cn) -> direct
-  dip(geoip:merged-bilibili-ip, geoip:cn) -> direct
+  # 5) 国内主流 App / 域名 / IP 内核原生直连 + DoT 853 防穿透
+  pname('com.tencent.', 'com.eg.android', 'com.taobao.', 'com.jingdong', 'com.xunmeng', 'com.sankuai', 'com.sdu.didi', 'com.autonavi', 'com.baidu.', 'com.deepseek', 'com.alibaba', 'com.heytap.', 'com.oplus.', 'com.coloros.', 'com.ss.android.', 'com.xingin.xhs', 'tv.danmaku.bili') && !dport(53) -> direct(must)
+  domain(geosite:merged-cn-mirror, geosite:merged-chinamedia, geosite:merged-douyin, geosite:merged-xiaohongshu, geosite:merged-bilibili, geosite:merged-cn) && !dport(53) -> direct(must)
+  dport(853) -> 总模式
+  dip(geoip:merged-bilibili-ip, geoip:cn) && !dport(53) -> direct(must)
 
   fallback: 总模式
 }

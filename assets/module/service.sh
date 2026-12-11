@@ -3,7 +3,7 @@ MODDIR=${0%/*}
 while [ "$(getprop sys.boot_completed)" != "1" ]; do
   sleep 2
 done
-sleep 2
+sleep 8
 if [ -x /data/adb/modules/daenext/bin/daenextctl ]; then
   /data/adb/modules/daenext/bin/daenextctl stop >/dev/null 2>&1 || true
 fi
